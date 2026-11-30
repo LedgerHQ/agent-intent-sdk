@@ -146,12 +146,46 @@ describe("reviewer client: intents", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
+  const INTENT_STEPS: [
+    string,
+    (client: AgentIntentReviewerClient, intentId: string) => Promise<unknown>,
+  ][] = [
+    ["craftIntent", (client, intentId) => client.craftIntent(intentId)],
+    [
+      "submitSignature",
+      (client, intentId) =>
+        client.submitSignature(intentId, { signature: EVM_SIGNATURE, revision: 1 }),
+    ],
+    ["rejectIntent", (client, intentId) => client.rejectIntent(intentId)],
+  ];
+
+  it.each(INTENT_STEPS)('refuses ".." as an intent id in %s', async (_method, call) => {
+    const { client, fetcher } = reviewer();
+
+    await expect(call(client, "..")).rejects.toThrow('Invalid intent id: "..".');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("encodes the intent id in the path of a step", async () => {
+    const { client, fetcher } = reviewer(new Response(null, { status: 204 }));
+
+    await client.rejectIntent("a/b");
+    expect(sentRequest(fetcher).url).toBe(`${BFF}/v1/intents/a%2Fb/reject`);
+  });
+
   it("reads all-time counts, for one agent when asked", async () => {
     const stats = { total: 7, approved: 4, rejected: 1 };
     const { client, fetcher } = reviewer(json(stats));
 
     await expect(client.getIntentStats({ agentPubkey: "02agent" })).resolves.toEqual(stats);
     expect(sentRequest(fetcher).url).toBe(`${BFF}/v1/intents/stats?agentPubkey=02agent`);
+  });
+
+  it("reads the all-time counts of every agent without a filter", async () => {
+    const { client, fetcher } = reviewer(json({ total: 7, approved: 4, rejected: 1 }));
+
+    await client.getIntentStats();
+    expect(sentRequest(fetcher).url).toBe(`${BFF}/v1/intents/stats`);
   });
 
   it("refuses an empty agent filter for the counts without calling the BFF", async () => {
@@ -167,6 +201,8 @@ describe("reviewer client: intents", () => {
     { total: 1, approved: -1, rejected: 0 },
     { total: 1.5, approved: 0, rejected: 0 },
     { total: "1", approved: 0, rejected: 0 },
+    { total: 1, approved: 0, rejected: -1 },
+    null,
   ])("rejects counts that aren't non-negative integers: %j", async (stats) => {
     const { client } = reviewer(json(stats));
 
@@ -360,12 +396,29 @@ describe("reviewer client: crafting and signing", () => {
     );
   });
 
+  it("crafts a swap with no native amount and the smallest gas limit", async () => {
+    const { client, fetcher } = reviewer(json(CRAFT));
+
+    await client.craftIntent(INTENT_ID, {
+      recipient: "0x33",
+      data: "0x00",
+      amount: 0n,
+      gasLimit: 1n,
+    });
+
+    expect(JSON.parse(String(sentRequest(fetcher).init.body))).toEqual(
+      expect.objectContaining({ amount: "0", gasLimit: "1" }),
+    );
+  });
+
   it.each([
     [{ amount: -1n, gasLimit: 1n }, "A swap craft amount must be a non-negative bigint."],
     [{ amount: 0n, gasLimit: 0n }, "A swap craft gas limit must be a positive bigint."],
     [{ recipient: "" }, "A swap craft needs the router address and its calldata."],
     [{ data: "" }, "A swap craft needs the router address and its calldata."],
     [{ recipient: undefined }, "A swap craft needs the router address and its calldata."],
+    [{ amount: 1 }, "A swap craft amount must be a non-negative bigint."],
+    [{ gasLimit: 21000 }, "A swap craft gas limit must be a positive bigint."],
   ])("refuses swap parameters %o without calling the BFF", async (override, message) => {
     const { client, fetcher } = reviewer();
     const swap = { recipient: "0x33", data: "0x00", amount: 1n, gasLimit: 21000n, ...override };
@@ -399,6 +452,13 @@ describe("reviewer client: crafting and signing", () => {
     { rawTransaction: "0x2", revision: 1 },
     { rawTransaction: "0x02", revision: 0 },
     { rawTransaction: "0x02", revision: 1, details: "fee" },
+    { rawTransaction: "0x", revision: 1 },
+    { rawTransaction: "0x02zz", revision: 1 },
+    { rawTransaction: "AQA", revision: 1 },
+    { rawTransaction: 2, revision: 1 },
+    { rawTransaction: "0x02", revision: "2" },
+    { rawTransaction: "0x02", revision: 1.5 },
+    null,
   ])("rejects a crafted transaction with an unexpected shape: %j", async (craft) => {
     const { client } = reviewer(json(craft));
 
@@ -461,6 +521,10 @@ describe("reviewer client: crafting and signing", () => {
     ["a Solana signature with 0x", `0x${SOLANA_SIGNATURE}`],
     ["a Solana signature in uppercase", "CD".repeat(64)],
     ["a 63-byte Solana signature", "cd".repeat(63)],
+    ["an EVM signature with a byte after v", `${EVM_SIGNATURE}00`],
+    ["an EVM signature after other text", `x${EVM_SIGNATURE}`],
+    ["a Solana signature with a byte after it", `${SOLANA_SIGNATURE}00`],
+    ["a Solana signature after other text", `x${SOLANA_SIGNATURE}`],
   ])("refuses %s as a signature without calling the BFF", async (_shape, signature) => {
     const { client, fetcher } = reviewer();
 
@@ -483,6 +547,12 @@ describe("reviewer client: crafting and signing", () => {
     expect(isStaleRevisionError(other)).toBe(false);
   });
 
+  it("counts a stale revision only on a 409", () => {
+    expect(isStaleRevisionError(new AgentIntentHttpError("Stale", 400, "stale_revision"))).toBe(
+      false,
+    );
+  });
+
   it("keeps the other branch of a known HTTP error usable after the stale check", () => {
     const error: AgentIntentHttpError = new AgentIntentHttpError(
       "Refused",
@@ -495,8 +565,8 @@ describe("reviewer client: crafting and signing", () => {
     expect(outcome).toBe(400);
   });
 
-  it("rejects a receipt without a transaction id", async () => {
-    const { client } = reviewer(json({ transactionId: "" }));
+  it.each([{ transactionId: "" }, null])("rejects the receipt %j", async (receipt) => {
+    const { client } = reviewer(json(receipt));
 
     await expect(
       client.submitSignature(INTENT_ID, { signature: EVM_SIGNATURE, revision: 1 }),
@@ -521,6 +591,12 @@ describe("reviewer client: agent profiles", () => {
     await expect(client.getAgentProfile("02agent")).resolves.toEqual(PROFILE);
     await expect(client.getAgentProfile("02other")).resolves.toBeUndefined();
     expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("throws on a non-404 that carries the missing-profile message", async () => {
+    const { client } = reviewer(json({ message: "Agent profile not found." }, 500));
+
+    await expect(client.getAgentProfile("02agent")).rejects.toMatchObject({ status: 500 });
   });
 
   it("throws on a profile read that fails for another reason", async () => {
@@ -586,12 +662,57 @@ describe("reviewer client: agent profiles", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it("rejects a profile listing with an unexpected shape", async () => {
-    const { client } = reviewer(json([{ ...PROFILE, profile: null }]));
+  const BROKEN_PROFILES = [
+    ["a null record", null],
+    ["an empty agent key", { ...PROFILE, agentPubkey: "" }],
+    ["no creation date", { ...PROFILE, createdAt: undefined }],
+    ["a numeric update date", { ...PROFILE, updatedAt: 0 }],
+    ["no profile", { ...PROFILE, profile: null }],
+    ["no name", { ...PROFILE, profile: { ...PROFILE.profile, name: undefined } }],
+    ["a numeric description", { ...PROFILE, profile: { ...PROFILE.profile, description: 0 } }],
+    ["a null source", { ...PROFILE, profile: { ...PROFILE.profile, source: null } }],
+    ["a numeric icon", { ...PROFILE, profile: { ...PROFILE.profile, iconRef: 1 } }],
+  ] as const;
+
+  it.each(BROKEN_PROFILES)("rejects a profile listing with %s", async (_label, broken) => {
+    const { client } = reviewer(json([PROFILE, broken]));
 
     await expect(client.listAgentProfiles()).rejects.toThrow(
       "BFF returned agent profiles with an unexpected shape.",
     );
+  });
+
+  it("rejects a profile listing that isn't a list", async () => {
+    const { client } = reviewer(json({ items: [PROFILE] }));
+
+    await expect(client.listAgentProfiles()).rejects.toThrow(
+      "BFF returned agent profiles with an unexpected shape.",
+    );
+  });
+
+  it.each(BROKEN_PROFILES)("rejects a profile read with %s", async (_label, broken) => {
+    const { client } = reviewer(json(broken));
+
+    await expect(client.getAgentProfile("02agent")).rejects.toThrow(
+      "BFF returned an agent profile with an unexpected shape.",
+    );
+  });
+});
+
+describe("reviewer client: a 2xx body that isn't JSON", () => {
+  it.each<[string, (client: AgentIntentReviewerClient) => Promise<unknown>]>([
+    ["intent counts", (client) => client.getIntentStats()],
+    ["a crafted transaction", (client) => client.craftIntent(INTENT_ID)],
+    [
+      "a signature receipt",
+      (client) => client.submitSignature(INTENT_ID, { signature: EVM_SIGNATURE, revision: 1 }),
+    ],
+    ["agent profiles", (client) => client.listAgentProfiles()],
+    ["an agent profile", (client) => client.getAgentProfile("02agent")],
+  ])("names %s in the error", async (subject, call) => {
+    const { client } = reviewer(new Response("<html>OK</html>", { status: 200 }));
+
+    await expect(call(client)).rejects.toThrow(`BFF returned ${subject} that is not valid JSON.`);
   });
 });
 
