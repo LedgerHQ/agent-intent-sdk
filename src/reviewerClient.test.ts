@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AccessTokenProvider } from "./auth.ts";
 import { AgentIntentSdkError } from "./bytes.ts";
-import { AgentIntentHttpError, staticAccessTokenProvider } from "./client.ts";
+import {
+  AgentIntentHttpError,
+  isAgentIntentErrorType,
+  staticAccessTokenProvider,
+} from "./client.ts";
 import {
   createAgentIntentReviewerClient,
-  isAgentIntentErrorType,
   isStaleRevisionError,
   type AgentIntentReviewerClient,
   type AgentIntentSwapCraftParameters,
@@ -370,6 +373,15 @@ describe("reviewer client: crafting and signing", () => {
     await expect(
       client.craftIntent(INTENT_ID, swap as AgentIntentSwapCraftParameters),
     ).rejects.toThrow(message);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("refuses null swap parameters without calling the BFF", async () => {
+    const { client, fetcher } = reviewer();
+
+    await expect(client.craftIntent(INTENT_ID, null as never)).rejects.toThrow(
+      new AgentIntentSdkError("A swap craft needs the router address and its calldata."),
+    );
     expect(fetcher).not.toHaveBeenCalled();
   });
 

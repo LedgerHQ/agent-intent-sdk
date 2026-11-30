@@ -1,9 +1,8 @@
-import { AgentIntentHttpError } from "./bffHttp.ts";
+import { AgentIntentHttpError, isAgentIntentErrorType } from "./bffHttp.ts";
 import { AgentIntentSdkError } from "./bytes.ts";
 import { isActionableIntentStatus } from "./intentLifecycle.ts";
 import type { AgentIntentRecord, AgentIntentStatus } from "./intentPage.ts";
 import {
-  isAgentIntentErrorType,
   isStaleRevisionError,
   type AgentIntentCraft,
   type AgentIntentSignatureSubmission,

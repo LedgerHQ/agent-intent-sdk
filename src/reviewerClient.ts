@@ -1,6 +1,7 @@
 import type { AccessTokenProvider } from "./auth.ts";
 import {
   AgentIntentHttpError,
+  createBffRequester,
   httpError,
   intentListUrl,
   intentUrl,
@@ -16,32 +17,6 @@ import {
   type ListAgentIntentsQuery,
 } from "./intentPage.ts";
 import { isNonEmptyString, isRecord, parseJson } from "./json.ts";
-
-export const AGENT_INTENT_ERROR_TYPES = [
-  "ambiguous_trustchain",
-  "broadcast_rejected",
-  "duplicate_event",
-  "illegal_transition",
-  "malformed_intent",
-  "invalid_craft_parameters",
-  "nonce_reused",
-  "not_a_member",
-  "pubkey_mismatch",
-  "signature_invalid",
-  "signature_malformed",
-  "stale_revision",
-  "token_expired",
-  "token_invalid",
-  "unexpected_caller",
-  "unknown",
-  "wrong_client_type",
-] as const;
-
-export type AgentIntentErrorType = (typeof AGENT_INTENT_ERROR_TYPES)[number];
-
-export function isAgentIntentErrorType(value: unknown): value is AgentIntentErrorType {
-  return (AGENT_INTENT_ERROR_TYPES as readonly unknown[]).includes(value);
-}
 
 export function isStaleRevisionError(
   error: unknown,
@@ -116,38 +91,14 @@ export function createAgentIntentReviewerClient(input: {
   tokenProvider: AccessTokenProvider;
   fetch?: typeof globalThis.fetch;
 }): AgentIntentReviewerClient {
-  const fetcher = input.fetch ?? globalThis.fetch;
   const baseUrl = withTrailingSlash(input.bffBaseUrl);
   const intents = new URL("v1/intents", baseUrl);
   const profiles = new URL("v1/agent-profiles", baseUrl);
-
-  const request = async (
-    url: URL,
-    method: string,
-    jsonBody?: unknown,
-  ): Promise<{ response: Response; body: string }> => {
-    const response = await input.tokenProvider.withAccessToken(
-      (accessToken) =>
-        fetcher(url, {
-          method,
-          // Accept is also for the JSON error body of calls that answer without one.
-          headers: {
-            Accept: "application/json",
-            Authorization: `Bearer ${accessToken}`,
-            ...(jsonBody === undefined ? {} : { "Content-Type": "application/json" }),
-          },
-          ...(jsonBody === undefined ? {} : { body: JSON.stringify(jsonBody) }),
-        }),
-      (candidate) => candidate.status === 401,
-    );
-    return { response, body: await response.text() };
-  };
-
-  const requestOk = async (url: URL, method: string, jsonBody?: unknown): Promise<string> => {
-    const { response, body } = await request(url, method, jsonBody);
-    if (!response.ok) throw httpError(response, body);
-    return body;
-  };
+  const { request, requestOk } = createBffRequester(
+    input.fetch ?? globalThis.fetch,
+    input.tokenProvider,
+  );
+  const json = (value: unknown) => ({ body: JSON.stringify(value) });
 
   const intentStep = (intentId: string, step: string): URL =>
     new URL(step, withTrailingSlash(intentUrl(intents, intentId).href));
@@ -171,7 +122,8 @@ export function createAgentIntentReviewerClient(input: {
     },
     craftIntent: async (intentId, swap) => {
       const url = intentStep(intentId, "craft");
-      return parseCraft(await requestOk(url, "POST", swap && swapCraftBody(swap)));
+      const options = swap === undefined ? undefined : json(swapCraftBody(swap));
+      return parseCraft(await requestOk(url, "POST", options));
     },
     submitSignature: async (intentId, submission) => {
       if (!isSignature(submission.signature)) {
@@ -183,10 +135,11 @@ export function createAgentIntentReviewerClient(input: {
         throw new AgentIntentSdkError(`Invalid craft revision: ${String(submission.revision)}.`);
       }
       const url = intentStep(intentId, "signature");
-      const { response, body } = await request(url, "POST", {
-        signature: submission.signature,
-        revision: submission.revision,
-      });
+      const { response, body } = await request(
+        url,
+        "POST",
+        json({ signature: submission.signature, revision: submission.revision }),
+      );
       if (!response.ok) throw httpError(response, body);
       const receipt = readReceipt(body);
       if (receipt === undefined) {
@@ -209,13 +162,13 @@ export function createAgentIntentReviewerClient(input: {
       return parseProfile(body);
     },
     createAgentProfile: async (agentPubkey, profile) => {
-      await requestOk(profileUrl(agentPubkey), "POST", profile);
+      await requestOk(profileUrl(agentPubkey), "POST", json(profile));
     },
     updateAgentProfile: async (agentPubkey, update) => {
       if (Object.values(update).every((value) => value === undefined)) {
         throw new AgentIntentSdkError("A profile update needs at least one field.");
       }
-      await requestOk(profileUrl(agentPubkey), "PATCH", update);
+      await requestOk(profileUrl(agentPubkey), "PATCH", json(update));
     },
     deleteAgentProfile: async (agentPubkey) => {
       await requestOk(profileUrl(agentPubkey), "DELETE");
@@ -224,7 +177,7 @@ export function createAgentIntentReviewerClient(input: {
 }
 
 function swapCraftBody(swap: AgentIntentSwapCraftParameters): Record<string, string> {
-  if (!isNonEmptyString(swap.recipient) || !isNonEmptyString(swap.data)) {
+  if (!isRecord(swap) || !isNonEmptyString(swap.recipient) || !isNonEmptyString(swap.data)) {
     throw new AgentIntentSdkError("A swap craft needs the router address and its calldata.");
   }
   if (typeof swap.amount !== "bigint" || swap.amount < 0n) {
@@ -250,7 +203,7 @@ function isSignature(value: unknown): value is string {
   return typeof value === "string" && (EVM_SIGNATURE.test(value) || SOLANA_SIGNATURE.test(value));
 }
 
-// The BFF's missing-profile 404 has no `type`: only its message tells it from a gateway's 404.
+// The missing-profile 404 has no `type` until BACK-13655: only this message (error.scala) tells it apart.
 const MISSING_PROFILE_MESSAGE = "Agent profile not found.";
 
 function isMissingProfileBody(body: string): boolean {

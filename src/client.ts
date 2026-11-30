@@ -5,7 +5,13 @@ import {
   type AgentIntentEnvironment,
   type AgentKeycloakConfig,
 } from "./auth.ts";
-import { httpError, intentListUrl, intentUrl, withTrailingSlash } from "./bffHttp.ts";
+import {
+  createBffRequester,
+  httpError,
+  intentListUrl,
+  intentUrl,
+  withTrailingSlash,
+} from "./bffHttp.ts";
 import { AgentIntentSdkError } from "./bytes.ts";
 import type { AgentIdentity } from "./identity.ts";
 import { withAgentUserAgent } from "./userAgent.ts";
@@ -26,7 +32,12 @@ import {
   type SwapIntent,
 } from "./intents.ts";
 
-export { AgentIntentHttpError } from "./bffHttp.ts";
+export {
+  AGENT_INTENT_ERROR_TYPES,
+  AgentIntentHttpError,
+  isAgentIntentErrorType,
+  type AgentIntentErrorType,
+} from "./bffHttp.ts";
 
 export const AGENT_INTENT_FRONTEND_URLS: Record<AgentIntentEnvironment, string> = {
   staging: "https://app.agents.ledger-test.com/",
@@ -76,23 +87,10 @@ export function createAgentIntentClient(input: {
       fetch: input.authFetch ?? baseFetch,
     });
   const endpoint = new URL("v1/intents", withTrailingSlash(input.bffBaseUrl));
+  const { request, requestOk } = createBffRequester(fetcher, tokenProvider);
 
   const submitIntent = async (requestBody: string): Promise<string> => {
-    const response = await tokenProvider.withAccessToken(
-      (accessToken) =>
-        fetcher(endpoint, {
-          method: "POST",
-          headers: {
-            Accept: "text/plain",
-            Authorization: `Bearer ${accessToken}`,
-            "Content-Type": "application/json",
-          },
-          body: requestBody,
-        }),
-      (candidate) => candidate.status === 401,
-    );
-    const body = await response.text();
-    if (!response.ok) throw httpError(response, body);
+    const body = await requestOk(endpoint, "POST", { accept: "text/plain", body: requestBody });
     try {
       const deeplink = new URL(body);
       return new URL(
@@ -117,45 +115,15 @@ export function createAgentIntentClient(input: {
       // Only the agent's own filters: an `agentPubkey` from a widened object is not one of them.
       const { status, pageSize, cursor } = query;
       const url = intentListUrl(endpoint, { status, pageSize, cursor });
-      const response = await tokenProvider.withAccessToken(
-        (accessToken) =>
-          fetcher(url, {
-            method: "GET",
-            headers: { Accept: "application/json", Authorization: `Bearer ${accessToken}` },
-          }),
-        (candidate) => candidate.status === 401,
-      );
-      const body = await response.text();
+      const { response, body } = await request(url, "GET");
       if (!response.ok) throw httpError(response, body);
       return parseAgentIntentPage(body, response.headers.get("X-Ledger-Next"));
     },
-    getIntent: async (intentId) => {
-      const url = intentUrl(endpoint, intentId);
-      const response = await tokenProvider.withAccessToken(
-        (accessToken) =>
-          fetcher(url, {
-            method: "GET",
-            headers: { Accept: "application/json", Authorization: `Bearer ${accessToken}` },
-          }),
-        (candidate) => candidate.status === 401,
-      );
-      const body = await response.text();
-      if (!response.ok) throw httpError(response, body);
-      return parseAgentIntentRecord(body);
-    },
+    getIntent: async (intentId) =>
+      parseAgentIntentRecord(await requestOk(intentUrl(endpoint, intentId), "GET")),
     cancelIntent: async (intentId) => {
       const url = new URL("cancel", withTrailingSlash(intentUrl(endpoint, intentId).href));
-      const response = await tokenProvider.withAccessToken(
-        (accessToken) =>
-          fetcher(url, {
-            method: "POST",
-            // The 204 has no body; Accept is for the JSON error body.
-            headers: { Accept: "application/json", Authorization: `Bearer ${accessToken}` },
-          }),
-        (candidate) => candidate.status === 401,
-      );
-      const body = await response.text();
-      if (!response.ok) throw httpError(response, body);
+      await requestOk(url, "POST");
     },
   };
 }
