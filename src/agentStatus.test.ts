@@ -164,6 +164,10 @@ describe("resolveAgents", () => {
     });
 
     expect(result.unrecognized.map(({ pubkey }) => pubkey)).toEqual([AGENT]);
+    expect(
+      resolveAgents({ profiles: loaded(), app18: authenticated([AGENT], AGENT.toUpperCase()) })
+        .unrecognized,
+    ).toEqual([]);
   });
 
   it("keeps a profile with an unsupported source as an other agent", () => {
@@ -225,6 +229,14 @@ describe("resolveAgents", () => {
       "since-23-oct",
       "unparsable",
     ]);
+  });
+
+  it("leaves the caller's profile list in its order", () => {
+    const list = [enrolled("b", "2026-10-19T08:00:00Z"), enrolled("a", "2026-10-15T08:00:00Z")];
+
+    resolveAgents({ profiles: { status: "success", profiles: list }, app18: undefined });
+
+    expect(list.map(({ agentPubkey }) => agentPubkey)).toEqual(["b", "a"]);
   });
 });
 
@@ -333,6 +345,31 @@ describe("resolveAgent", () => {
 
     expect(agent.profile?.profile.source).toBe("other");
     expect(agent.status.profile).toBe("present");
+  });
+
+  it("prefers a loaded profile list over the optional profile", () => {
+    expect(
+      resolveAgent({
+        pubkey: AGENT,
+        app18: authenticated([AGENT]),
+        profiles: loaded(),
+        profile: { status: "success", profile: profile(AGENT) },
+      }).status.profile,
+    ).toBe("missing");
+  });
+
+  it("returns the profile's casing over the member's", () => {
+    expect(
+      resolveAgent({
+        pubkey: AGENT.toUpperCase(),
+        app18: authenticated([AGENT.toLowerCase()]),
+        profiles: loaded(profile(AGENT)),
+      }).pubkey,
+    ).toBe(AGENT);
+  });
+
+  it("keeps the requested casing with no profile and no member", () => {
+    expect(resolveAgent({ pubkey: AGENT, app18: undefined }).pubkey).toBe(AGENT);
   });
 });
 
