@@ -467,6 +467,14 @@ describe("reviewer client: crafting and signing", () => {
     );
   });
 
+  it("returns only the receipt's transaction id", async () => {
+    const { client } = reviewer(json({ transactionId: "0xabc", extra: 1 }));
+
+    await expect(
+      client.submitSignature(INTENT_ID, { signature: EVM_SIGNATURE, revision: 1 }),
+    ).resolves.toStrictEqual({ transactionId: "0xabc" });
+  });
+
   it("submits the signature with the revision of the signed craft", async () => {
     const { client, fetcher } = reviewer(json({ transactionId: "0xabc" }));
 

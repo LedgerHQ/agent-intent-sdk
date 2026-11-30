@@ -62,13 +62,14 @@ describe("intentReviewReducer", () => {
   });
 
   it.each([
-    ["an EVM", evm, "AQID"],
-    ["a Solana", solana, "0x02"],
-  ])("refuses a craft of another chain for %s intent", (_, attempt, rawTransaction) => {
-    const { step } = reduce(attempt(), crafted(1, 0, rawTransaction));
-
-    expect(step).toMatchObject({ type: "failed", phase: "craft" });
-    expect(step.type === "failed" && step.error).toBeInstanceOf(AgentIntentSdkError);
+    ["an EVM", evm, "AQID", "The crafted transaction isn't an EVM transaction."],
+    ["a Solana", solana, "0x02", "The crafted transaction isn't a Solana transaction."],
+  ])("refuses a craft of another chain for %s intent", (_, attempt, rawTransaction, message) => {
+    expect(reduce(attempt(), crafted(1, 0, rawTransaction)).step).toEqual({
+      type: "failed",
+      phase: "craft",
+      error: new AgentIntentSdkError(message),
+    });
   });
 
   it("ignores an event that doesn't answer the current step", () => {
@@ -92,6 +93,15 @@ describe("intentReviewReducer", () => {
     expect(reduce(ended, crafted(2))).toBe(ended);
     expect(reduce(ended, { type: "CRAFT_FAILED", error: httpError(409, "stale_revision") })).toBe(
       ended,
+    );
+    expect(reduce(ended, signed())).toBe(ended);
+    const settledByRead = reduce(
+      evm(),
+      { type: "CRAFT_FAILED", error: httpError(400) },
+      { type: "INTENT_READ", lifecycle: "signed" },
+    );
+    expect(reduce(settledByRead, { type: "INTENT_READ", lifecycle: "crafted" })).toBe(
+      settledByRead,
     );
   });
 
@@ -163,6 +173,11 @@ describe("intentReviewReducer", () => {
   });
 
   describe("a Solana craft", () => {
+    it("expires 45 seconds after it was crafted", () => {
+      expect(reduce(solana(), solanaCrafted(1, 0), signed(45_000)).step.type).toBe("submit");
+      expect(reduce(solana(), solanaCrafted(1, 0), signed(45_001)).step).toEqual({ type: "craft" });
+    });
+
     it("is crafted again when the signature comes after its lifetime", () => {
       const attempt = reduce(
         solana(),
@@ -265,6 +280,17 @@ describe("intentReviewReducer", () => {
   describe("a craft the BFF refuses", () => {
     const refused = httpError(400);
     const refusedCraft = () => reduce(evm(), { type: "CRAFT_FAILED", error: refused });
+
+    it.each([
+      ["a collision type without a 409", httpError(400, "duplicate_event")],
+      ["an untyped error other than a 400", httpError(502)],
+    ])("fails at once on %s", (_, error) => {
+      expect(reduce(evm(), { type: "CRAFT_FAILED", error }).step).toEqual({
+        type: "failed",
+        phase: "craft",
+        error,
+      });
+    });
 
     it("reads the intent after an untyped 400", () => {
       expect(refusedCraft().step).toEqual({ type: "read-intent" });

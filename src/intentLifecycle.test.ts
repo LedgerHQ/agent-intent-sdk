@@ -123,6 +123,21 @@ describe("intentLifecycleReducer", () => {
     });
     expectTypeOf(accepted.lifecycle).toEqualTypeOf<AgentIntentRecord["status"]>();
     expectTypeOf(accepted.deviceAction).toEqualTypeOf<{ readonly status: "pending" }>();
+    expect(intentLifecycleReducer(accepted, { type: "LIFECYCLE", lifecycle: "success" })).toEqual({
+      lifecycle: "success",
+      broadcastAccepted: true,
+      deviceAction: { status: "pending" },
+    });
+    expect(intentLifecycleReducer(state, { type: "LIFECYCLE", lifecycle: "signed" })).toEqual({
+      lifecycle: "signed",
+      deviceAction: { status: "pending" },
+    });
+    expect(intentLifecycleReducer(state, { type: "RECEIPT", transactionId: "0xtx" })).toEqual({
+      lifecycle: "broadcast",
+      broadcastAccepted: true,
+      transactionId: "0xtx",
+      deviceAction: { status: "pending" },
+    });
   });
 
   it("keeps a terminal status on a late receipt and records its transaction", () => {
@@ -219,8 +234,7 @@ describe("pollIntentLifecycle", () => {
     });
 
     expect(refresh).toHaveBeenCalledTimes(3);
-    expect(wait).toHaveBeenCalledTimes(2);
-    expect(wait).toHaveBeenCalledWith(1_000);
+    expect(wait.mock.calls).toEqual([[1_000], [1_000]]);
   });
 
   it("reads 8 times by default", async () => {
