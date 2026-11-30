@@ -1,3 +1,4 @@
+import type { AccessTokenProvider } from "./auth.ts";
 import { AgentIntentSdkError } from "./bytes.ts";
 import {
   isAgentIntentPageSize,
@@ -15,6 +16,81 @@ export class AgentIntentHttpError extends AgentIntentSdkError {
     this.status = status;
     this.type = type;
   }
+}
+
+// The service's `ErrorType`, in agent-intent-service's http/model/error.scala.
+export const AGENT_INTENT_ERROR_TYPES = [
+  "ambiguous_trustchain",
+  "broadcast_rejected",
+  "duplicate_event",
+  "illegal_transition",
+  "malformed_intent",
+  "invalid_craft_parameters",
+  "nonce_reused",
+  "not_a_member",
+  "pubkey_mismatch",
+  "signature_invalid",
+  "signature_malformed",
+  "stale_revision",
+  "token_expired",
+  "token_invalid",
+  "unexpected_caller",
+  "unknown",
+  "wrong_client_type",
+] as const;
+
+export type AgentIntentErrorType = (typeof AGENT_INTENT_ERROR_TYPES)[number];
+
+export function isAgentIntentErrorType(value: unknown): value is AgentIntentErrorType {
+  return (AGENT_INTENT_ERROR_TYPES as readonly unknown[]).includes(value);
+}
+
+type BffRequestOptions = {
+  /** JSON by default, which is also what the BFF's error bodies are. */
+  accept?: string;
+  /** A JSON body, already serialized. */
+  body?: string;
+};
+
+type BffRequester = {
+  request(
+    url: URL,
+    method: string,
+    options?: BffRequestOptions,
+  ): Promise<{ response: Response; body: string }>;
+  /** Throws the BFF's error for a non-2xx answer, and returns the body otherwise. */
+  requestOk(url: URL, method: string, options?: BffRequestOptions): Promise<string>;
+};
+
+export function createBffRequester(
+  fetcher: typeof globalThis.fetch,
+  tokenProvider: AccessTokenProvider,
+): BffRequester {
+  const request: BffRequester["request"] = async (url, method, options = {}) => {
+    const { accept = "application/json", body } = options;
+    const response = await tokenProvider.withAccessToken(
+      (accessToken) =>
+        fetcher(url, {
+          method,
+          headers: {
+            Accept: accept,
+            Authorization: `Bearer ${accessToken}`,
+            ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+          },
+          ...(body === undefined ? {} : { body }),
+        }),
+      (candidate) => candidate.status === 401,
+    );
+    return { response, body: await response.text() };
+  };
+  return {
+    request,
+    requestOk: async (url, method, options) => {
+      const { response, body } = await request(url, method, options);
+      if (!response.ok) throw httpError(response, body);
+      return body;
+    },
+  };
 }
 
 export function httpError(response: Response, body: string): AgentIntentHttpError {
