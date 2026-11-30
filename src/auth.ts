@@ -82,7 +82,7 @@ async function authenticateAgent(
 ): Promise<{ accessToken: string; expiresAt?: number }> {
   const realmBaseUrl = `${keycloak.baseUrl.replace(/\/+$/, "")}/realms/${keycloak.realm}`;
   const redirectUri = `${realmBaseUrl}/broker/${keycloak.brokerId}/endpoint`;
-  const pkce = keycloak.disablePkce ? undefined : await createPkcePair();
+  const pkce = keycloak.disablePkce ? undefined : createPkcePair();
   const challengeUrl = new URL(`${realmBaseUrl}/protocol/openid-connect/auth`);
   challengeUrl.searchParams.set("response_type", "code");
   challengeUrl.searchParams.set("client_id", keycloak.clientId);
@@ -183,13 +183,10 @@ async function authenticateAgent(
   };
 }
 
-async function createPkcePair(): Promise<{ codeVerifier: string; codeChallenge: string }> {
+function createPkcePair(): { codeVerifier: string; codeChallenge: string } {
   const codeVerifier = base64Url(globalThis.crypto.getRandomValues(new Uint8Array(32)));
-  const digest = await globalThis.crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(codeVerifier),
-  );
-  return { codeVerifier, codeChallenge: base64Url(new Uint8Array(digest)) };
+  const codeChallenge = base64Url(sha256Digest(new TextEncoder().encode(codeVerifier)));
+  return { codeVerifier, codeChallenge };
 }
 
 function base64Url(bytes: Uint8Array): string {

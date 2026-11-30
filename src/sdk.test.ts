@@ -33,6 +33,30 @@ import {
 
 const SECRET_KEY = "00".repeat(31) + "01";
 const NONCE = "000102030405060708090a0b0c0d0e0f";
+const CHALLENGE_TLV = bytesToHex(
+  Uint8Array.from(
+    (
+      [
+        [0x01, [0x05]],
+        [0x02, [0x01]],
+        [0x12, [1, 2, 3]],
+        [0x14, [0x01]],
+        [0x15, [0xaa]],
+        [0x16, [0x68]],
+        [0x20, [0x61]],
+        [0x32, [0x21]],
+        [0x33, [0x04, 0xde]],
+        [0x60, [0x01]],
+      ] satisfies Array<[number, number[]]>
+    ).flatMap(([tag, value]) => [tag, value.length, ...value]),
+  ),
+);
+const KEYCLOAK = {
+  baseUrl: "https://keycloak.example",
+  realm: "agent-intent-customers",
+  clientId: "agentic-client",
+  brokerId: "lkrp",
+};
 const SEND: SendIntent = {
   type: "send",
   network: "ethereum",
@@ -235,28 +259,10 @@ describe("agent authentication contract", () => {
   });
 
   it("runs the agent Keycloak exchange once and caches the token", async () => {
-    const challengeTlv = bytesToHex(
-      Uint8Array.from(
-        (
-          [
-            [0x01, [0x05]],
-            [0x02, [0x01]],
-            [0x12, [1, 2, 3]],
-            [0x14, [0x01]],
-            [0x15, [0xaa]],
-            [0x16, [0x68]],
-            [0x20, [0x61]],
-            [0x32, [0x21]],
-            [0x33, [0x04, 0xde]],
-            [0x60, [0x01]],
-          ] satisfies Array<[number, number[]]>
-        ).flatMap(([tag, value]) => [tag, value.length, ...value]),
-      ),
-    );
     const fetcher = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
-        Response.json({ tlv: challengeTlv, json: { host: "trustchain.example" } }),
+        Response.json({ tlv: CHALLENGE_TLV, json: { host: "trustchain.example" } }),
       )
       .mockResolvedValueOnce(Response.json("authorization-code"))
       .mockResolvedValueOnce(Response.json({ access_token: "idp-token" }))
@@ -264,12 +270,7 @@ describe("agent authentication contract", () => {
     const provider = createAgentTokenProvider({
       identity: createSoftwareAgentIdentity(SECRET_KEY),
       trustchainId: "trustchain-id",
-      keycloak: {
-        baseUrl: "https://keycloak.example",
-        realm: "agent-intent-customers",
-        clientId: "agentic-client",
-        brokerId: "lkrp",
-      },
+      keycloak: KEYCLOAK,
       fetch: fetcher,
     });
 
@@ -288,25 +289,53 @@ describe("agent authentication contract", () => {
     ).toEqual(Array(4).fill(agentUserAgent()));
   });
 
-  it("retains Keycloak cookies across Node redirect chains", async () => {
-    const challengeTlv = bytesToHex(
-      Uint8Array.from(
-        (
-          [
-            [0x01, [0x05]],
-            [0x02, [0x01]],
-            [0x12, [1, 2, 3]],
-            [0x14, [0x01]],
-            [0x15, [0xaa]],
-            [0x16, [0x68]],
-            [0x20, [0x61]],
-            [0x32, [0x21]],
-            [0x33, [0x04, 0xde]],
-            [0x60, [0x01]],
-          ] satisfies Array<[number, number[]]>
-        ).flatMap(([tag, value]) => [tag, value.length, ...value]),
-      ),
+  it("sends the RFC 7636 PKCE pair without WebCrypto subtle, as on Hermes", async () => {
+    // RFC 7636, appendix B: these 32 random bytes give the verifier and the challenge below.
+    const verifierBytes = [
+      116, 24, 223, 180, 151, 153, 224, 37, 79, 250, 96, 125, 216, 173, 187, 186, 22, 212, 37, 77,
+      105, 214, 191, 240, 91, 88, 5, 88, 83, 132, 141, 121,
+    ];
+    const randomValues = globalThis.crypto.getRandomValues.bind(globalThis.crypto);
+    vi.stubGlobal("crypto", {
+      getRandomValues: (array: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> => {
+        if (array.length !== verifierBytes.length) return randomValues(array);
+        array.set(verifierBytes);
+        return array;
+      },
+    });
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ tlv: CHALLENGE_TLV, json: { host: "trustchain.example" } }),
+      )
+      .mockResolvedValueOnce(Response.json("authorization-code"))
+      .mockResolvedValueOnce(Response.json({ access_token: "idp-token" }))
+      .mockResolvedValueOnce(Response.json({ access_token: "agent-token", expires_in: 300 }));
+    const provider = createAgentTokenProvider({
+      identity: createSoftwareAgentIdentity(SECRET_KEY),
+      trustchainId: "trustchain-id",
+      keycloak: KEYCLOAK,
+      fetch: fetcher,
+    });
+
+    try {
+      await expect(provider.withAccessToken((token) => Promise.resolve(token))).resolves.toBe(
+        "agent-token",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const challengeUrl = new URL(String(fetcher.mock.calls[0]?.[0]));
+    expect(challengeUrl.searchParams.get("code_challenge")).toBe(
+      "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
     );
+    expect(challengeUrl.searchParams.get("code_challenge_method")).toBe("S256");
+    const exchange = new URLSearchParams(String(fetcher.mock.calls[2]?.[1]?.body));
+    expect(exchange.get("code_verifier")).toBe("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
+  });
+
+  it("retains Keycloak cookies across Node redirect chains", async () => {
     const redirect = new Response(null, {
       status: 303,
       headers: { Location: "https://keycloak.example/redirected-challenge" },
@@ -320,7 +349,7 @@ describe("agent authentication contract", () => {
       .mockImplementationOnce((_input, init) => {
         expect(new Headers(init?.headers).get("cookie")).toBe("KC_RESTART=restart-cookie");
         return Promise.resolve(
-          Response.json({ tlv: challengeTlv, json: { host: "trustchain.example" } }),
+          Response.json({ tlv: CHALLENGE_TLV, json: { host: "trustchain.example" } }),
         );
       })
       .mockResolvedValueOnce(Response.json("authorization-code"))
@@ -329,12 +358,7 @@ describe("agent authentication contract", () => {
     const provider = createAgentTokenProvider({
       identity: createSoftwareAgentIdentity(SECRET_KEY),
       trustchainId: "trustchain-id",
-      keycloak: {
-        baseUrl: "https://keycloak.example",
-        realm: "agent-intent-customers",
-        clientId: "agentic-client",
-        brokerId: "lkrp",
-      },
+      keycloak: KEYCLOAK,
       fetch: fetcher,
     });
 
@@ -349,12 +373,7 @@ describe("agent authentication contract", () => {
     const provider = createAgentTokenProvider({
       identity: createSoftwareAgentIdentity(SECRET_KEY),
       trustchainId: "trustchain-id",
-      keycloak: {
-        baseUrl: "https://keycloak.example",
-        realm: "agent-intent-customers",
-        clientId: "agentic-client",
-        brokerId: "lkrp",
-      },
+      keycloak: KEYCLOAK,
       fetch: vi
         .fn<typeof fetch>()
         .mockResolvedValue(

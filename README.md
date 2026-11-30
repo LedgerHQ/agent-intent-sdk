@@ -23,6 +23,15 @@ pnpm add @ledgerhq/agent-intent-sdk
 - An enrolled Agent Intent identity and Trustchain ID
 - Network access to the selected Agent Intent and Keycloak environments
 
+In React Native (Hermes), the SDK needs these globals; WebCrypto `crypto.subtle` is not needed:
+
+- `crypto.getRandomValues`, which Hermes lacks: install `react-native-get-random-values`, or
+  assign `getRandomValues` from `expo-crypto` to `globalThis.crypto` (the package alone sets no
+  global);
+- a WHATWG `URL` and `URLSearchParams`, such as `react-native-url-polyfill/auto`: React Native's
+  own `URL` can't set `search` or `protocol`, which enrollment links and the relay URL need;
+- `TextEncoder`, `TextDecoder`, `btoa`, `atob` and `WebSocket`.
+
 ## Submit an intent
 
 ```ts
