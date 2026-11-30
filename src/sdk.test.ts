@@ -35,6 +35,9 @@ import {
 
 const SECRET_KEY = "00".repeat(31) + "01";
 const NONCE = "000102030405060708090a0b0c0d0e0f";
+const APP_URL_REFUSED = new AgentIntentSdkError(
+  "The Agent Intent app URL must be an http(s) URL without credentials, or ledgerwallet://agent-intent/.",
+);
 const SEND: SendIntent = {
   type: "send",
   network: "ethereum",
@@ -70,24 +73,26 @@ describe("agent enrollment", () => {
       expiresAt: "2099-01-01T00:00:00.000Z",
     });
 
-  it("builds a Ledger Wallet link whose query the shared validator accepts", () => {
+  it.each([
+    [AGENT_INTENT_LEDGER_WALLET_URL, "ledgerwallet://agent-intent/agents/new"],
+    ["ledgerwallet://agent-intent", "ledgerwallet://agent-intent/agents/new"],
+    ["https://app.agents.ledger.com", "https://app.agents.ledger.com/agents/new"],
+  ])("builds a link on %s whose query the shared validator accepts", (baseUrl, page) => {
     const request = portfolioBotRequest();
-    const link = new URL(createAgentEnrollmentUrl(AGENT_INTENT_LEDGER_WALLET_URL, request));
+    const link = new URL(createAgentEnrollmentUrl(baseUrl, request));
 
-    expect(`${link.protocol}//${link.host}${link.pathname}`).toBe(
-      "ledgerwallet://agent-intent/agents/new",
-    );
+    expect(`${link.protocol}//${link.host}${link.pathname}`).toBe(page);
     expect(validateAgentEnrollment(Object.fromEntries(link.searchParams))).toEqual({
       status: "valid",
       request,
     });
   });
 
-  it.each(["ledgerwallet://wc/", "javascript:alert(1)"])(
+  it.each(["ledgerwallet://wc/", "javascript:alert(1)", "https://user:secret@app.example:bad/"])(
     "refuses %s as the link base",
     (baseUrl) => {
       expect(() => createAgentEnrollmentUrl(baseUrl, portfolioBotRequest())).toThrow(
-        `The Agent Intent app URL must be http(s) or ledgerwallet://agent-intent/, got "${baseUrl}".`,
+        APP_URL_REFUSED,
       );
     },
   );
@@ -567,19 +572,15 @@ describe("agent client", () => {
     await expect(clientReturning(body, appUrl).createSendIntent(SEND)).resolves.toBe(deeplink);
   });
 
-  it.each(["", "app.agents.ledger.com", "javascript:alert(1)", "ledgerwallet://wc/"])(
-    'refuses "%s" as the app URL',
-    (appUrl) => {
-      expect(() => clientReturning("unused", appUrl)).toThrow(
-        `The Agent Intent app URL must be http(s) or ledgerwallet://agent-intent/, got "${appUrl}".`,
-      );
-    },
-  );
-
-  it("refuses an app URL with credentials without repeating them", () => {
-    expect(() => clientReturning("unused", "https://user:secret@app.example/")).toThrow(
-      /^The Agent Intent app URL must not contain credentials\.$/,
-    );
+  it.each([
+    "",
+    "app.agents.ledger.com",
+    "javascript:alert(1)",
+    "ledgerwallet://wc/",
+    "https://user:secret@app.example/",
+    "https://user:secret@app.example:bad/",
+  ])('refuses "%s" as the app URL without repeating it', (appUrl) => {
+    expect(() => clientReturning("unused", appUrl)).toThrow(APP_URL_REFUSED);
   });
 });
 
@@ -620,10 +621,13 @@ describe("agent setup prompt", () => {
     expect(buildAgentSetupPrompt(appUrl)).toBe(promptNaming(shown));
   });
 
-  it.each(["file:///index.html", "ledgerwallet://wc/"])("rejects %s as the app URL", (appUrl) => {
-    expect(() => buildAgentSetupPrompt(appUrl)).toThrow(
-      `The Agent Intent app URL must be http(s) or ledgerwallet://agent-intent/, got "${appUrl}".`,
-    );
+  it.each([
+    "file:///index.html",
+    "ledgerwallet://wc/",
+    "https://user:secret@app.example/",
+    "https://user:secret@app.example:bad/",
+  ])("rejects %s as the app URL", (appUrl) => {
+    expect(() => buildAgentSetupPrompt(appUrl)).toThrow(APP_URL_REFUSED);
   });
 });
 

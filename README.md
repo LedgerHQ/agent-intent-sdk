@@ -294,8 +294,10 @@ const client = createAgentIntentClient({ ...options, appUrl: AGENT_INTENT_LEDGER
 await client.createSendIntent(intent); // ledgerwallet://agent-intent/intents/<id>
 ```
 
-The paths and query parameters are the web app's, so the Ledger Wallet handler can check a link
-with the same `validateAgentEnrollment` and `validateAgentRecovery`. `appUrl` defaults to the
+The paths and query parameters are the web app's, so the Ledger Wallet handler checks a link with
+the same `validateAgentEnrollment` and `validateAgentRecovery`. Like the web app, it must also
+refuse a link without a channel, and one whose channel is for another environment: the agent waits
+on the relay of the environment it signed into the link. `appUrl` defaults to the
 environment's web app (`AGENT_INTENT_FRONTEND_URLS`), and an http(s) one keeps only its origin. The
 client, the link builders and the prompt take an http(s) URL without credentials or
 `ledgerwallet://agent-intent/`, and throw for anything else.

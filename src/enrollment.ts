@@ -1,5 +1,5 @@
 import { secp256k1 } from "@noble/curves/secp256k1.js";
-import { agentIntentAppUrl } from "./appUrl.ts";
+import { parseAgentIntentAppUrl } from "./appUrl.ts";
 import { AgentIntentSdkError, bytesToHex, hexToBytes } from "./bytes.ts";
 import { SIGNATURE_COMPACT, sha256Digest, type AgentIdentity } from "./identity.ts";
 import {
@@ -162,7 +162,7 @@ export function agentEnrollmentSearch(request: AgentEnrollmentRequest): Record<s
 }
 
 export function createAgentEnrollmentUrl(baseUrl: string, request: AgentEnrollmentRequest): string {
-  const url = new URL("/agents/new", agentIntentAppUrl(baseUrl));
+  const url = new URL("/agents/new", parseAgentIntentAppUrl(baseUrl));
   url.search = new URLSearchParams(agentEnrollmentSearch(request)).toString();
   return url.toString();
 }

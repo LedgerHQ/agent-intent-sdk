@@ -2,16 +2,12 @@ import { AgentIntentSdkError } from "./bytes.ts";
 
 export const AGENT_INTENT_LEDGER_WALLET_URL = "ledgerwallet://agent-intent/";
 
-export function agentIntentAppUrl(appUrl: string): URL {
+export function parseAgentIntentAppUrl(appUrl: string): URL {
   const url = parseUrl(appUrl);
-  if (url?.username || url?.password) {
-    throw new AgentIntentSdkError("The Agent Intent app URL must not contain credentials.");
-  }
-  if (url && (url.protocol === "https:" || url.protocol === "http:" || isLedgerWalletUrl(url))) {
-    return url;
-  }
+  if (url && !url.username && !url.password && isAppUrl(url)) return url;
+  // The URL isn't repeated: it may hold credentials, even when it doesn't parse.
   throw new AgentIntentSdkError(
-    `The Agent Intent app URL must be http(s) or ${AGENT_INTENT_LEDGER_WALLET_URL}, got "${appUrl}".`,
+    `The Agent Intent app URL must be an http(s) URL without credentials, or ${AGENT_INTENT_LEDGER_WALLET_URL}.`,
   );
 }
 
@@ -19,6 +15,10 @@ export function isLedgerWalletUrl(url: URL): boolean {
   return (
     url.href === AGENT_INTENT_LEDGER_WALLET_URL || `${url.href}/` === AGENT_INTENT_LEDGER_WALLET_URL
   );
+}
+
+function isAppUrl(url: URL): boolean {
+  return url.protocol === "https:" || url.protocol === "http:" || isLedgerWalletUrl(url);
 }
 
 function parseUrl(value: string): URL | undefined {

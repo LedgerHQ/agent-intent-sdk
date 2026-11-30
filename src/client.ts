@@ -1,4 +1,8 @@
-import { AGENT_INTENT_LEDGER_WALLET_URL, agentIntentAppUrl, isLedgerWalletUrl } from "./appUrl.ts";
+import {
+  AGENT_INTENT_LEDGER_WALLET_URL,
+  isLedgerWalletUrl,
+  parseAgentIntentAppUrl,
+} from "./appUrl.ts";
 import {
   AGENT_KEYCLOAK_ENVIRONMENTS,
   createAgentTokenProvider,
@@ -38,9 +42,9 @@ export function buildAgentSetupPrompt(appUrl: string): string {
 }
 
 function promptApp(appUrl: string): string {
-  const url = agentIntentAppUrl(appUrl);
+  const url = parseAgentIntentAppUrl(appUrl);
   if (isLedgerWalletUrl(url)) return `Ledger Wallet (${AGENT_INTENT_LEDGER_WALLET_URL})`;
-  return url.protocol === "https:" ? `the app at ${url.host}` : `the app at ${url.origin}`;
+  return `the app at ${url.protocol === "https:" ? url.host : url.origin}`;
 }
 
 export class AgentIntentHttpError extends AgentIntentSdkError {
@@ -77,7 +81,7 @@ export function createAgentIntentClient(input: {
   fetch?: typeof globalThis.fetch;
   authFetch?: typeof globalThis.fetch;
 }): AgentIntentClient {
-  const appUrl = input.appUrl === undefined ? undefined : agentIntentAppUrl(input.appUrl);
+  const appUrl = input.appUrl === undefined ? undefined : parseAgentIntentAppUrl(input.appUrl);
   const baseFetch = input.fetch ?? globalThis.fetch;
   const fetcher = withAgentUserAgent(baseFetch);
   const tokenProvider =

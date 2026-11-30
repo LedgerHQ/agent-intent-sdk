@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { AGENT_INTENT_LEDGER_WALLET_URL } from "./appUrl.ts";
+import { AgentIntentSdkError } from "./bytes.ts";
 import { SUPPORTED_AGENT_SOURCES, type AgentSource } from "./enrollment.ts";
 import { createSoftwareAgentIdentity } from "./identity.ts";
 import {
@@ -151,13 +152,18 @@ describe("agent recovery protocol", () => {
     });
   });
 
-  it("refuses a link base that is neither http(s) nor Ledger Wallet's", () => {
-    const request = createAgentRecoveryRequest(identity, input);
+  it.each(["ledgerwallet://wc/", "https://user:secret@app.example/"])(
+    "refuses %s as the link base",
+    (baseUrl) => {
+      const request = createAgentRecoveryRequest(identity, input);
 
-    expect(() => createAgentRecoveryUrl("ledgerwallet://wc/", request)).toThrow(
-      'The Agent Intent app URL must be http(s) or ledgerwallet://agent-intent/, got "ledgerwallet://wc/".',
-    );
-  });
+      expect(() => createAgentRecoveryUrl(baseUrl, request)).toThrow(
+        new AgentIntentSdkError(
+          "The Agent Intent app URL must be an http(s) URL without credentials, or ledgerwallet://agent-intent/.",
+        ),
+      );
+    },
+  );
 
   it("binds completion to the same public key, previous Trustchain, and request", () => {
     const payload = serializeAgentRecoveryCompletion({
