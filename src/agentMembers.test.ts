@@ -7,9 +7,10 @@ import {
 } from "./agentMembers.ts";
 import { AgentIntentSdkError } from "./bytes.ts";
 
-// LKRP's Permissions.MEMBER and Permissions.KEY_READER.
+// LKRP's Permissions.MEMBER, Permissions.KEY_READER and Permissions.KEY_CREATOR.
 const MEMBER = 0;
 const KEY_READER = 0x01;
+const KEY_CREATOR = 0x02;
 
 describe("Trustchain member names", () => {
   it("encodes browser names containing Unicode, colons, and percent characters", () => {
@@ -29,6 +30,10 @@ describe("Trustchain member names", () => {
     expect(encodeAgentMemberName("a".repeat(80))).toHaveLength(80);
   });
 
+  it("counts the name limit in UTF-16 units, so 41 emoji are over it", () => {
+    expect(() => encodeAgentMemberName("🤖".repeat(41))).toThrow("at most 80 characters");
+  });
+
   it.each([
     ["agent", encodeAgentMemberName],
     ["browser", encodeBrowserMemberName],
@@ -36,6 +41,11 @@ describe("Trustchain member names", () => {
     const cut = `${"a".repeat(79)}🤖`.slice(0, 80);
 
     expect(() => encode(cut)).toThrow("must be well-formed Unicode");
+    expect(() => encode(cut)).toThrow(AgentIntentSdkError);
+  });
+
+  it("rejects a lone low surrogate before other text", () => {
+    expect(() => encodeAgentMemberName("\uDC00a")).toThrow("must be well-formed Unicode");
   });
 
   it("accepts an agent name of 212 UTF-8 bytes, the most an LKRP member name holds", () => {
@@ -54,6 +64,7 @@ describe("Trustchain member names", () => {
     ],
   ])("rejects %s", (_, encode) => {
     expect(encode).toThrow("at most 212 bytes in UTF-8");
+    expect(encode).toThrow(AgentIntentSdkError);
   });
 
   it("classifies identify-only members independently of their stored name", () => {
@@ -61,10 +72,12 @@ describe("Trustchain member names", () => {
 
     const legacy = { ...valid, name: "legacy encoded value" };
     const keyReader = { ...valid, permissions: KEY_READER };
+    const keyCreator = { ...valid, permissions: KEY_CREATOR };
 
     expect(isAgentMember(valid)).toBe(true);
     expect(isAgentMember(legacy)).toBe(true);
     expect(isAgentMember(keyReader)).toBe(false);
+    expect(isAgentMember(keyCreator)).toBe(false);
   });
 
   it("normalizes an agent key to lowercase", () => {
