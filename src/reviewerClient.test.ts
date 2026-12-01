@@ -438,12 +438,19 @@ describe("reviewer client: crafting and signing", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it("accepts a Solana craft, a base64 wire transaction", async () => {
-    const craft = { rawTransaction: "AQAAAA==", revision: 1 };
-    const { client } = reviewer(json(craft));
+  it.each([
+    ["two padding characters", "AQAAAA=="],
+    ["one padding character", "AQABAAA="],
+    ["no padding", "AQAB"],
+  ])(
+    "accepts a Solana craft, a base64 wire transaction with %s",
+    async (_padding, rawTransaction) => {
+      const craft = { rawTransaction, revision: 1 };
+      const { client } = reviewer(json(craft));
 
-    await expect(client.craftIntent(INTENT_ID)).resolves.toEqual(craft);
-  });
+      await expect(client.craftIntent(INTENT_ID)).resolves.toEqual(craft);
+    },
+  );
 
   it.each([
     { rawTransaction: "", revision: 1 },
@@ -455,6 +462,8 @@ describe("reviewer client: crafting and signing", () => {
     { rawTransaction: "0x", revision: 1 },
     { rawTransaction: "0x02zz", revision: 1 },
     { rawTransaction: "AQA", revision: 1 },
+    { rawTransaction: "AQAA=", revision: 1 },
+    { rawTransaction: "AQ-_", revision: 1 },
     { rawTransaction: 2, revision: 1 },
     { rawTransaction: "0x02", revision: "2" },
     { rawTransaction: "0x02", revision: 1.5 },
@@ -591,6 +600,15 @@ describe("reviewer client: agent profiles", () => {
     await expect(client.getAgentProfile("02agent")).resolves.toEqual(PROFILE);
     await expect(client.getAgentProfile("02other")).resolves.toBeUndefined();
     expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads a profile with a GET under the encoded agent key", async () => {
+    const { client, fetcher } = reviewer(json(PROFILE));
+
+    await client.getAgentProfile("02/agent");
+
+    expect(sentRequest(fetcher).url).toBe(`${BFF}/v1/agent-profiles/02%2Fagent`);
+    expect(sentRequest(fetcher).init.method).toBe("GET");
   });
 
   it("throws on a non-404 that carries the missing-profile message", async () => {
