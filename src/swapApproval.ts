@@ -29,6 +29,19 @@ export type SwapApprovalContext = {
   soldTokenContract: string | undefined;
 };
 
+export type SwapApprovalRefusal =
+  | "network_unsupported"
+  | "approval_not_required"
+  | "permit_required"
+  | "provider_without_calldata"
+  | "spender_invalid"
+  | "spender_zero_address"
+  | "token_invalid"
+  | "sold_token_contract_unknown"
+  | "approves_another_token"
+  | "allowance_unknown"
+  | "allowance_left";
+
 export function parseErc20Approval(transaction: unknown): Erc20Approval | undefined {
   if (typeof transaction !== "object" || transaction === null) return undefined;
   const { to, calldata } = transaction as { to?: unknown; calldata?: unknown };
@@ -70,43 +83,39 @@ export function needsAllowanceReset(
   return revertsUnlessAllowanceIsZero(quote) && (quote.allowanceAmount ?? 0n) > 0n;
 }
 
+export function swapApprovalRefusal(
+  quote: SwapApprovalQuote,
+  { network, swapsWithCalldata, soldTokenContract }: SwapApprovalContext,
+): SwapApprovalRefusal | undefined {
+  if (network !== "ethereum") return "network_unsupported";
+  if (!quote.approvalRequired) return "approval_not_required";
+  if (quote.permitRequired) return "permit_required";
+  if (!swapsWithCalldata) return "provider_without_calldata";
+  if (!isEvmAddress(quote.allowanceSpender)) return "spender_invalid";
+  if (quote.allowanceSpender.toLowerCase() === ZERO_ADDRESS) return "spender_zero_address";
+  if (!isEvmAddress(quote.allowanceToken)) return "token_invalid";
+  if (soldTokenContract === undefined) return "sold_token_contract_unknown";
+  if (quote.allowanceToken.toLowerCase() !== soldTokenContract.toLowerCase()) {
+    return "approves_another_token";
+  }
+  if (!revertsUnlessAllowanceIsZero(quote)) return undefined;
+  const { allowanceAmount } = quote;
+  if (allowanceAmount === undefined || allowanceAmount < 0n) return "allowance_unknown";
+  return allowanceAmount > 0n ? "allowance_left" : undefined;
+}
+
 export function canApproveSwapQuote<Quote extends SwapApprovalQuote>(
   quote: Quote,
   context: SwapApprovalContext,
 ): quote is ApprovableSwapQuote<Quote> {
-  const allowanceAcceptsApprove =
-    !revertsUnlessAllowanceIsZero(quote) || quote.allowanceAmount === 0n;
-  return approvesTheSoldTokenForTheSwap(quote, context) && allowanceAcceptsApprove;
+  return swapApprovalRefusal(quote, context) === undefined;
 }
 
 export function canResetSwapAllowance(
   quote: SwapApprovalQuote,
   context: SwapApprovalContext,
 ): boolean {
-  return (
-    approvesTheSoldTokenForTheSwap(quote, context) &&
-    needsAllowanceReset(quote) &&
-    quote.approvalAmount === 0n
-  );
-}
-
-function approvesTheSoldTokenForTheSwap(
-  quote: SwapApprovalQuote,
-  { network, swapsWithCalldata, soldTokenContract }: SwapApprovalContext,
-): quote is ApprovableSwapQuote<SwapApprovalQuote> {
-  const approvesTheSoldToken =
-    soldTokenContract !== undefined &&
-    isEvmAddress(quote.allowanceToken) &&
-    quote.allowanceToken.toLowerCase() === soldTokenContract.toLowerCase();
-  return (
-    network === "ethereum" &&
-    quote.approvalRequired &&
-    !quote.permitRequired &&
-    swapsWithCalldata &&
-    isEvmAddress(quote.allowanceSpender) &&
-    quote.allowanceSpender.toLowerCase() !== ZERO_ADDRESS &&
-    approvesTheSoldToken
-  );
+  return swapApprovalRefusal(quote, context) === "allowance_left" && quote.approvalAmount === 0n;
 }
 
 function isEvmAddress(value: string | undefined): value is string {

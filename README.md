@@ -130,6 +130,7 @@ const quote = {
 };
 const context = { network: "ethereum", swapsWithCalldata, soldTokenContract };
 const approvable = canApproveSwapQuote(quote, context);
+const refusal = swapApprovalRefusal(quote, context);
 const resettable = canResetSwapAllowance(quote, context);
 ```
 
@@ -140,14 +141,20 @@ The caller computes three inputs:
 - `soldTokenContract`: the sold token's contract address from the Crypto Assets
   List; `undefined` for a native sale, whose quote is refused.
 
-The app can send the approval only when all of these hold:
+The app can send the approval only when all of these hold. `swapApprovalRefusal`
+returns the reason of the first one a quote breaks, in this order, and
+`undefined` exactly when `canApproveSwapQuote` accepts the quote:
 
-- the network is `ethereum`;
-- the quote needs an approval and no Permit2 signature;
-- its provider swaps with calldata;
-- the approval is an `approve` of the sold token, and its spender and token are
-  addresses, the spender not the zero address;
-- for USDT, the allowance left is zero (otherwise see `canResetSwapAllowance`).
+- the network is `ethereum` (`network_unsupported`);
+- the quote needs an approval (`approval_not_required`) and no Permit2 signature
+  (`permit_required`);
+- its provider swaps with calldata (`provider_without_calldata`);
+- the approval's spender is an address (`spender_invalid`), not the zero address
+  (`spender_zero_address`);
+- its token is an address (`token_invalid`) and the sold token
+  (`sold_token_contract_unknown`, `approves_another_token`);
+- for USDT, the allowance left is known (`allowance_unknown`) and zero
+  (`allowance_left`; see `canResetSwapAllowance`).
 
 USDT's `approve` reverts while an allowance is left. With a USDT allowance left, the
 Velora quote observed so far carries the reset itself as its approval transaction,
