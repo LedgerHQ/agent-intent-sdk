@@ -1,6 +1,6 @@
 import type { AgentIntentRecord } from "./intentPage.ts";
 
-type Lifecycle = AgentIntentRecord["status"];
+export type Lifecycle = AgentIntentRecord["status"];
 
 const POLL_INTERVAL_MS = 1_000;
 const POLL_ATTEMPTS = 8;
@@ -59,7 +59,6 @@ export function intentLifecycleReducer<State extends IntentLifecycleState>(
   }
 }
 
-/** An error thrown by `onRefreshed` rejects the polling. */
 export async function pollIntentLifecycle<Intent extends { status: Lifecycle }>({
   intentId,
   attempts = POLL_ATTEMPTS,

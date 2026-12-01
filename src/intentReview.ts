@@ -1,14 +1,12 @@
 import { AgentIntentHttpError, isAgentIntentErrorType } from "./bffHttp.ts";
 import { AgentIntentSdkError } from "./bytes.ts";
-import { isActionableIntentStatus } from "./intentLifecycle.ts";
-import type { AgentIntentRecord, AgentIntentStatus } from "./intentPage.ts";
+import { isActionableIntentStatus, type Lifecycle } from "./intentLifecycle.ts";
+import type { AgentIntentStatus } from "./intentPage.ts";
 import {
   isStaleRevisionError,
   type AgentIntentCraft,
   type AgentIntentSignatureSubmission,
 } from "./reviewerClient.ts";
-
-type Lifecycle = AgentIntentRecord["status"];
 
 /** A Solana blockhash expires after about a minute, and submitting an expired one fails the intent. */
 export const SOLANA_CRAFT_LIFETIME_MS = 45_000;
@@ -67,7 +65,6 @@ export function createIntentReviewAttempt({
   };
 }
 
-/** An event that doesn't answer the current step leaves the attempt as it is. */
 export function intentReviewReducer(
   attempt: IntentReviewAttempt,
   event: IntentReviewEvent,
@@ -192,7 +189,6 @@ export function mayHaveRecordedSignature(error: unknown): boolean {
 }
 
 export type OwnSignatures = {
-  /** Call with each `submitSignature` promise. */
   track(intentId: string, submission: Promise<unknown>): void;
   /** A submission of this app may have been recorded, even one the user stopped following. */
   mayHaveSigned(intentId: string): boolean;
