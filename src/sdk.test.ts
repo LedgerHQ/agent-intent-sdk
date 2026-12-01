@@ -1,5 +1,6 @@
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { describe, expect, it, vi } from "vitest";
+import { AGENT_INTENT_LEDGER_WALLET_URL } from "./appUrl.ts";
 import { buildAttestation, buildUnsignedChallengeTlv, createAgentTokenProvider } from "./auth.ts";
 import { AgentIntentSdkError, bytesToHex, hexToBytes } from "./bytes.ts";
 import {
@@ -17,6 +18,7 @@ import {
   agentEnrollmentSearch,
   canonicalAgentEnrollmentPayload,
   createAgentEnrollmentRequest,
+  createAgentEnrollmentUrl,
   isAgentSource,
   SUPPORTED_AGENT_SOURCES,
   validateAgentEnrollment,
@@ -33,6 +35,33 @@ import {
 
 const SECRET_KEY = "00".repeat(31) + "01";
 const NONCE = "000102030405060708090a0b0c0d0e0f";
+const APP_URL_REFUSED = new AgentIntentSdkError(
+  "The Agent Intent app URL must be an http(s) URL without credentials, or ledgerwallet://agent-intent/.",
+);
+const CHALLENGE_TLV = bytesToHex(
+  Uint8Array.from(
+    (
+      [
+        [0x01, [0x05]],
+        [0x02, [0x01]],
+        [0x12, [1, 2, 3]],
+        [0x14, [0x01]],
+        [0x15, [0xaa]],
+        [0x16, [0x68]],
+        [0x20, [0x61]],
+        [0x32, [0x21]],
+        [0x33, [0x04, 0xde]],
+        [0x60, [0x01]],
+      ] satisfies Array<[number, number[]]>
+    ).flatMap(([tag, value]) => [tag, value.length, ...value]),
+  ),
+);
+const KEYCLOAK = {
+  baseUrl: "https://keycloak.example",
+  realm: "agent-intent-customers",
+  clientId: "agentic-client",
+  brokerId: "lkrp",
+};
 const SEND: SendIntent = {
   type: "send",
   network: "ethereum",
@@ -59,6 +88,38 @@ describe("agent enrollment", () => {
       request,
     });
   });
+
+  const portfolioBotRequest = () =>
+    createAgentEnrollmentRequest(createSoftwareAgentIdentity(SECRET_KEY), {
+      name: "Portfolio Bot",
+      description: "Proposes portfolio operations.",
+      source: "hermes",
+      expiresAt: "2099-01-01T00:00:00.000Z",
+    });
+
+  it.each([
+    [AGENT_INTENT_LEDGER_WALLET_URL, "ledgerwallet://agent-intent/agents/new"],
+    ["ledgerwallet://agent-intent", "ledgerwallet://agent-intent/agents/new"],
+    ["https://app.agents.ledger.com", "https://app.agents.ledger.com/agents/new"],
+  ])("builds a link on %s whose query the shared validator accepts", (baseUrl, page) => {
+    const request = portfolioBotRequest();
+    const link = new URL(createAgentEnrollmentUrl(baseUrl, request));
+
+    expect(`${link.protocol}//${link.host}${link.pathname}`).toBe(page);
+    expect(validateAgentEnrollment(Object.fromEntries(link.searchParams))).toEqual({
+      status: "valid",
+      request,
+    });
+  });
+
+  it.each(["ledgerwallet://wc/", "javascript:alert(1)", "https://user:secret@app.example:bad/"])(
+    "refuses %s as the link base",
+    (baseUrl) => {
+      expect(() => createAgentEnrollmentUrl(baseUrl, portfolioBotRequest())).toThrow(
+        APP_URL_REFUSED,
+      );
+    },
+  );
 
   it("lists every supported agent runtime source", () => {
     expect(SUPPORTED_AGENT_SOURCES).toEqual([
@@ -235,28 +296,10 @@ describe("agent authentication contract", () => {
   });
 
   it("runs the agent Keycloak exchange once and caches the token", async () => {
-    const challengeTlv = bytesToHex(
-      Uint8Array.from(
-        (
-          [
-            [0x01, [0x05]],
-            [0x02, [0x01]],
-            [0x12, [1, 2, 3]],
-            [0x14, [0x01]],
-            [0x15, [0xaa]],
-            [0x16, [0x68]],
-            [0x20, [0x61]],
-            [0x32, [0x21]],
-            [0x33, [0x04, 0xde]],
-            [0x60, [0x01]],
-          ] satisfies Array<[number, number[]]>
-        ).flatMap(([tag, value]) => [tag, value.length, ...value]),
-      ),
-    );
     const fetcher = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
-        Response.json({ tlv: challengeTlv, json: { host: "trustchain.example" } }),
+        Response.json({ tlv: CHALLENGE_TLV, json: { host: "trustchain.example" } }),
       )
       .mockResolvedValueOnce(Response.json("authorization-code"))
       .mockResolvedValueOnce(Response.json({ access_token: "idp-token" }))
@@ -264,12 +307,7 @@ describe("agent authentication contract", () => {
     const provider = createAgentTokenProvider({
       identity: createSoftwareAgentIdentity(SECRET_KEY),
       trustchainId: "trustchain-id",
-      keycloak: {
-        baseUrl: "https://keycloak.example",
-        realm: "agent-intent-customers",
-        clientId: "agentic-client",
-        brokerId: "lkrp",
-      },
+      keycloak: KEYCLOAK,
       fetch: fetcher,
     });
 
@@ -288,25 +326,53 @@ describe("agent authentication contract", () => {
     ).toEqual(Array(4).fill(agentUserAgent()));
   });
 
-  it("retains Keycloak cookies across Node redirect chains", async () => {
-    const challengeTlv = bytesToHex(
-      Uint8Array.from(
-        (
-          [
-            [0x01, [0x05]],
-            [0x02, [0x01]],
-            [0x12, [1, 2, 3]],
-            [0x14, [0x01]],
-            [0x15, [0xaa]],
-            [0x16, [0x68]],
-            [0x20, [0x61]],
-            [0x32, [0x21]],
-            [0x33, [0x04, 0xde]],
-            [0x60, [0x01]],
-          ] satisfies Array<[number, number[]]>
-        ).flatMap(([tag, value]) => [tag, value.length, ...value]),
-      ),
+  it("sends the RFC 7636 PKCE pair without WebCrypto subtle, as on Hermes", async () => {
+    // RFC 7636, appendix B: these 32 random bytes give the verifier and the challenge below.
+    const verifierBytes = [
+      116, 24, 223, 180, 151, 153, 224, 37, 79, 250, 96, 125, 216, 173, 187, 186, 22, 212, 37, 77,
+      105, 214, 191, 240, 91, 88, 5, 88, 83, 132, 141, 121,
+    ];
+    const randomValues = globalThis.crypto.getRandomValues.bind(globalThis.crypto);
+    vi.stubGlobal("crypto", {
+      getRandomValues: (array: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> => {
+        if (array.length !== verifierBytes.length) return randomValues(array);
+        array.set(verifierBytes);
+        return array;
+      },
+    });
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ tlv: CHALLENGE_TLV, json: { host: "trustchain.example" } }),
+      )
+      .mockResolvedValueOnce(Response.json("authorization-code"))
+      .mockResolvedValueOnce(Response.json({ access_token: "idp-token" }))
+      .mockResolvedValueOnce(Response.json({ access_token: "agent-token", expires_in: 300 }));
+    const provider = createAgentTokenProvider({
+      identity: createSoftwareAgentIdentity(SECRET_KEY),
+      trustchainId: "trustchain-id",
+      keycloak: KEYCLOAK,
+      fetch: fetcher,
+    });
+
+    try {
+      await expect(provider.withAccessToken((token) => Promise.resolve(token))).resolves.toBe(
+        "agent-token",
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const challengeUrl = new URL(String(fetcher.mock.calls[0]?.[0]));
+    expect(challengeUrl.searchParams.get("code_challenge")).toBe(
+      "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
     );
+    expect(challengeUrl.searchParams.get("code_challenge_method")).toBe("S256");
+    const exchange = new URLSearchParams(String(fetcher.mock.calls[2]?.[1]?.body));
+    expect(exchange.get("code_verifier")).toBe("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
+  });
+
+  it("retains Keycloak cookies across Node redirect chains", async () => {
     const redirect = new Response(null, {
       status: 303,
       headers: { Location: "https://keycloak.example/redirected-challenge" },
@@ -320,7 +386,7 @@ describe("agent authentication contract", () => {
       .mockImplementationOnce((_input, init) => {
         expect(new Headers(init?.headers).get("cookie")).toBe("KC_RESTART=restart-cookie");
         return Promise.resolve(
-          Response.json({ tlv: challengeTlv, json: { host: "trustchain.example" } }),
+          Response.json({ tlv: CHALLENGE_TLV, json: { host: "trustchain.example" } }),
         );
       })
       .mockResolvedValueOnce(Response.json("authorization-code"))
@@ -329,12 +395,7 @@ describe("agent authentication contract", () => {
     const provider = createAgentTokenProvider({
       identity: createSoftwareAgentIdentity(SECRET_KEY),
       trustchainId: "trustchain-id",
-      keycloak: {
-        baseUrl: "https://keycloak.example",
-        realm: "agent-intent-customers",
-        clientId: "agentic-client",
-        brokerId: "lkrp",
-      },
+      keycloak: KEYCLOAK,
       fetch: fetcher,
     });
 
@@ -349,12 +410,7 @@ describe("agent authentication contract", () => {
     const provider = createAgentTokenProvider({
       identity: createSoftwareAgentIdentity(SECRET_KEY),
       trustchainId: "trustchain-id",
-      keycloak: {
-        baseUrl: "https://keycloak.example",
-        realm: "agent-intent-customers",
-        clientId: "agentic-client",
-        brokerId: "lkrp",
-      },
+      keycloak: KEYCLOAK,
       fetch: vi
         .fn<typeof fetch>()
         .mockResolvedValue(
@@ -489,31 +545,108 @@ describe("agent client", () => {
       "https://app.agents.ledger.com/intents/123",
     );
   });
+
+  const clientReturning = (deeplink: string, appUrl?: string) =>
+    createAgentIntentClient({
+      bffBaseUrl: "https://bff.example/agent-intent",
+      identity: createSoftwareAgentIdentity(SECRET_KEY),
+      trustchainId: "trustchain-id",
+      environment: "production",
+      appUrl,
+      tokenProvider: staticAccessTokenProvider("agent-token"),
+      fetch: vi.fn<typeof fetch>().mockResolvedValue(new Response(deeplink, { status: 201 })),
+    });
+
+  it.each([
+    [AGENT_INTENT_LEDGER_WALLET_URL, "ledgerwallet://agent-intent/intents/123?source=agent#review"],
+    ["ledgerwallet://agent-intent", "ledgerwallet://agent-intent/intents/123?source=agent#review"],
+    ["http://localhost:5173", "http://localhost:5173/intents/123?source=agent#review"],
+    [
+      "https://preview.example/base/?x=1#y",
+      "https://preview.example/intents/123?source=agent#review",
+    ],
+  ])("returns the deeplink on the app at %s", async (appUrl, deeplink) => {
+    const client = clientReturning(
+      "https://agent.ledger.com/intents/123?source=agent#review",
+      appUrl,
+    );
+
+    await expect(client.createSendIntent(SEND)).resolves.toBe(deeplink);
+  });
+
+  it.each([
+    [
+      "Ledger Wallet",
+      AGENT_INTENT_LEDGER_WALLET_URL,
+      "https://agent.ledger.com//wc?uri=x",
+      "ledgerwallet://agent-intent//wc?uri=x",
+    ],
+    [
+      "the default app",
+      undefined,
+      "https://agent.ledger.com//evil.example/x",
+      "https://app.agents.ledger.com//evil.example/x",
+    ],
+  ])("keeps a deeplink whose path starts with // on %s", async (_app, appUrl, body, deeplink) => {
+    await expect(clientReturning(body, appUrl).createSendIntent(SEND)).resolves.toBe(deeplink);
+  });
+
+  it.each([
+    "",
+    "app.agents.ledger.com",
+    "javascript:alert(1)",
+    "ledgerwallet://wc/",
+    "https://user:secret@app.example/",
+    "https://user:secret@app.example:bad/",
+  ])('refuses "%s" as the app URL without repeating it', (appUrl) => {
+    expect(() => clientReturning("unused", appUrl)).toThrow(APP_URL_REFUSED);
+  });
 });
 
 describe("agent setup prompt", () => {
   const promptNaming = (app: string) =>
     "Use the latest Ledger wallet-cli (npm package @ledgerhq/wallet-cli) and its agent skill with " +
     "`wallet-cli skill install --force`, then follow the skill's Agent Intent section to enroll an " +
-    `agent with the app at ${app}.`;
+    `agent with ${app}.`;
 
   it.each([
-    ["the production app by its host", "https://app.agents.ledger.com", "app.agents.ledger.com"],
+    [
+      "the production app by its host",
+      "https://app.agents.ledger.com",
+      "the app at app.agents.ledger.com",
+    ],
     [
       "the staging app by its host",
       AGENT_INTENT_FRONTEND_URLS.staging,
-      "app.agents.ledger-test.com",
+      "the app at app.agents.ledger-test.com",
     ],
-    ["another https deploy by its host", "https://preview.example:8443", "preview.example:8443"],
-    ["local dev by its http origin", "http://localhost:5173", "http://localhost:5173"],
+    [
+      "another https deploy by its host",
+      "https://preview.example:8443",
+      "the app at preview.example:8443",
+    ],
+    ["local dev by its http origin", "http://localhost:5173", "the app at http://localhost:5173"],
+    [
+      "Ledger Wallet by its link",
+      AGENT_INTENT_LEDGER_WALLET_URL,
+      "Ledger Wallet (ledgerwallet://agent-intent/)",
+    ],
+    [
+      "Ledger Wallet without the trailing slash",
+      "ledgerwallet://agent-intent",
+      "Ledger Wallet (ledgerwallet://agent-intent/)",
+    ],
   ])("names %s", (_case, appUrl, shown) => {
     expect(buildAgentSetupPrompt(appUrl)).toBe(promptNaming(shown));
   });
 
-  it("rejects an app URL that isn't http(s)", () => {
-    expect(() => buildAgentSetupPrompt("file:///index.html")).toThrow(
-      'The Agent Intent app URL must be http(s), got "file:///index.html".',
-    );
+  it.each([
+    "file:///index.html",
+    "ledgerwallet://wc/",
+    "https://user:secret@app.example/",
+    "https://user:secret@app.example:bad/",
+  ])("rejects %s as the app URL", (appUrl) => {
+    expect(() => buildAgentSetupPrompt(appUrl)).toThrow(APP_URL_REFUSED);
   });
 });
 
