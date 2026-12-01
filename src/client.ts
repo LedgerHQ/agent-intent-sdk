@@ -1,4 +1,9 @@
 import {
+  AGENT_INTENT_LEDGER_WALLET_URL,
+  isLedgerWalletUrl,
+  parseAgentIntentAppUrl,
+} from "./appUrl.ts";
+import {
   AGENT_KEYCLOAK_ENVIRONMENTS,
   createAgentTokenProvider,
   type AccessTokenProvider,
@@ -45,14 +50,13 @@ export const AGENT_INTENT_FRONTEND_URLS: Record<AgentIntentEnvironment, string> 
 };
 
 export function buildAgentSetupPrompt(appUrl: string): string {
-  return `Use the latest Ledger wallet-cli (npm package @ledgerhq/wallet-cli) and its agent skill with \`wallet-cli skill install --force\`, then follow the skill's Agent Intent section to enroll an agent with the app at ${promptAppUrl(appUrl)}.`;
+  return `Use the latest Ledger wallet-cli (npm package @ledgerhq/wallet-cli) and its agent skill with \`wallet-cli skill install --force\`, then follow the skill's Agent Intent section to enroll an agent with ${promptApp(appUrl)}.`;
 }
 
-function promptAppUrl(appUrl: string): string {
-  const url = new URL(appUrl);
-  if (url.protocol === "https:") return url.host;
-  if (url.protocol === "http:") return url.origin;
-  throw new AgentIntentSdkError(`The Agent Intent app URL must be http(s), got "${appUrl}".`);
+function promptApp(appUrl: string): string {
+  const url = parseAgentIntentAppUrl(appUrl);
+  if (isLedgerWalletUrl(url)) return `Ledger Wallet (${AGENT_INTENT_LEDGER_WALLET_URL})`;
+  return `the app at ${url.protocol === "https:" ? url.host : url.origin}`;
 }
 
 export type AgentIntentClient = {
@@ -71,11 +75,13 @@ export function createAgentIntentClient(input: {
   identity: AgentIdentity;
   trustchainId: string;
   environment: AgentIntentEnvironment;
+  appUrl?: string;
   keycloak?: AgentKeycloakConfig;
   tokenProvider?: AccessTokenProvider;
   fetch?: typeof globalThis.fetch;
   authFetch?: typeof globalThis.fetch;
 }): AgentIntentClient {
+  const appUrl = input.appUrl === undefined ? undefined : parseAgentIntentAppUrl(input.appUrl);
   const baseFetch = input.fetch ?? globalThis.fetch;
   const fetcher = withAgentUserAgent(baseFetch);
   const tokenProvider =
@@ -93,10 +99,12 @@ export function createAgentIntentClient(input: {
     const body = await requestOk(endpoint, "POST", { accept: "text/plain", body: requestBody });
     try {
       const deeplink = new URL(body);
-      return new URL(
-        `${deeplink.pathname}${deeplink.search}${deeplink.hash}`,
-        AGENT_INTENT_FRONTEND_URLS[input.environment],
-      ).toString();
+      // Copied rather than resolved: a path starting with "//" would replace the app's host.
+      const link = new URL(appUrl ?? AGENT_INTENT_FRONTEND_URLS[input.environment]);
+      link.pathname = deeplink.pathname;
+      link.search = deeplink.search;
+      link.hash = deeplink.hash;
+      return link.toString();
     } catch {
       throw new AgentIntentSdkError("BFF returned an invalid intent deeplink.");
     }

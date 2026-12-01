@@ -1,3 +1,4 @@
+import { gcm } from "@noble/ciphers/aes.js";
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { AgentIntentSdkError, bytesToHex, concatBytes, hexToBytes } from "./bytes.ts";
@@ -595,7 +596,7 @@ function runHost(
             const payload = await decryptPayload(activeCipher, envelope, request);
             const body = readShareCredential(payload, request);
             if (settled) return;
-            // The relay dropped the socket during decryption, so this is a queued frame too.
+            // A drop while this frame was read makes it a queued frame too (decryption is now sync).
             if (lost()) {
               recordShareCredential(body);
               return;
@@ -941,7 +942,7 @@ function openCandidateSession(
 }
 
 type ChannelCipher = {
-  key: CryptoKey;
+  key: Uint8Array;
   requestDigest: Uint8Array;
 };
 
@@ -950,14 +951,7 @@ async function makeCipher(
   request: AgentEnrollmentChannelRequest,
 ): Promise<ChannelCipher> {
   const requestDigest = signedRequestDigest(request);
-  const keyBytes = deriveChannelKeyBytes(sharedSecret, requestDigest);
-  return {
-    key: await crypto.subtle.importKey("raw", toArrayBuffer(keyBytes), "AES-GCM", false, [
-      "encrypt",
-      "decrypt",
-    ]),
-    requestDigest,
-  };
+  return { key: deriveChannelKeyBytes(sharedSecret, requestDigest), requestDigest };
 }
 
 async function encryptPayload(
@@ -968,17 +962,8 @@ async function encryptPayload(
 ): Promise<string> {
   if (nonce.length !== 12) throw channelError("Enrollment channel nonce must be 12 bytes.");
   const plaintext = new TextEncoder().encode(JSON.stringify(value));
-  const encrypted = new Uint8Array(
-    await crypto.subtle.encrypt(
-      {
-        name: "AES-GCM",
-        iv: toArrayBuffer(nonce),
-        additionalData: toArrayBuffer(envelopeAad(envelope, cipher.requestDigest)),
-      },
-      cipher.key,
-      plaintext,
-    ),
-  );
+  const aad = envelopeAad(envelope, cipher.requestDigest);
+  const encrypted = gcm(cipher.key, nonce, aad).encrypt(plaintext);
   return bytesToBase64(concatBytes(nonce, encrypted));
 }
 
@@ -994,15 +979,8 @@ async function decryptPayload(
   const blob = base64ToBytes(ciphertextOf(envelope));
   if (blob.length <= 28) throw channelError("Enrollment channel payload is malformed.");
   try {
-    const plaintext = await crypto.subtle.decrypt(
-      {
-        name: "AES-GCM",
-        iv: blob.slice(0, 12),
-        additionalData: toArrayBuffer(envelopeAad(envelope, cipher.requestDigest)),
-      },
-      cipher.key,
-      blob.slice(12),
-    );
+    const aad = envelopeAad(envelope, cipher.requestDigest);
+    const plaintext = gcm(cipher.key, blob.slice(0, 12), aad).decrypt(blob.slice(12));
     const value: unknown = JSON.parse(new TextDecoder().decode(plaintext));
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
       throw new Error("not an object");
@@ -1386,10 +1364,6 @@ function constantTimeEqual(left: Uint8Array, right: Uint8Array): boolean {
     difference |= left[index]! ^ right[index]!;
   }
   return difference === 0;
-}
-
-function toArrayBuffer(value: Uint8Array): ArrayBuffer {
-  return Uint8Array.from(value).buffer;
 }
 
 /** @internal Protocol-vector helpers. Not exported from the package root. */
