@@ -1,5 +1,21 @@
 # @ledgerhq/agent-intent-sdk
 
+## 0.5.0
+
+### Minor Changes
+
+- [#70](https://github.com/LedgerHQ/agent-intent-sdk/pull/70) [`74cde86`](https://github.com/LedgerHQ/agent-intent-sdk/commit/74cde86ce0cfa897101d042301e1a9299a8135b9) Thanks [@michalmisiejuk-ext-collab](https://github.com/michalmisiejuk-ext-collab)! - Add the user's app reducers for approving an intent: `intentReviewReducer`, `intentLifecycleReducer` and `pollIntentLifecycle`, with the intent status helpers and `createOwnSignatures`.
+
+- [#80](https://github.com/LedgerHQ/agent-intent-sdk/pull/80) [`54978d6`](https://github.com/LedgerHQ/agent-intent-sdk/commit/54978d6f49dc59c5ae0c7599e6cfc40d304ce93b) Thanks [@michalmisiejuk-ext-collab](https://github.com/michalmisiejuk-ext-collab)! - Add `AGENT_INTENT_LEDGER_WALLET_URL` (`ledgerwallet://agent-intent/`) and an `appUrl` option to `createAgentIntentClient`, so enrollment, recovery and intent links can open Ledger Wallet instead of the Agent Intent web app; `buildAgentSetupPrompt` names Ledger Wallet for it. `createAgentEnrollmentUrl`, `createAgentRecoveryUrl` and `buildAgentSetupPrompt` now throw `AgentIntentSdkError` for any other URL, including one with credentials, without repeating it. Intent links keep the app's host even when the BFF's path starts with `//`.
+
+- [#68](https://github.com/LedgerHQ/agent-intent-sdk/pull/68) [`da2c5f2`](https://github.com/LedgerHQ/agent-intent-sdk/commit/da2c5f22d1481d998b4a0dcc4380e580f57e4457) Thanks [@michalmisiejuk-ext-collab](https://github.com/michalmisiejuk-ext-collab)! - Add `createAgentIntentReviewerClient`, the BFF client the user's app uses to review intents and manage agent profiles; `AgentIntentRecord` gains the BFF's optional `context`, and a malformed `context` now fails the record, in the agent client's listing too.
+
+- [#69](https://github.com/LedgerHQ/agent-intent-sdk/pull/69) [`c26a2f7`](https://github.com/LedgerHQ/agent-intent-sdk/commit/c26a2f7cf4b5463d6cc30092bc52470957186c5f) Thanks [@michalmisiejuk-ext-collab](https://github.com/michalmisiejuk-ext-collab)! - Add the user's app helpers for agents: Trustchain member names, App-18 agent stream paths and generations, agent status from the App-18 member, App-16 member and BFF profile (`resolveAgents`, `resolveAgent`), and the restore offer (`deriveAgentRestore`).
+
+### Patch Changes
+
+- [#79](https://github.com/LedgerHQ/agent-intent-sdk/pull/79) [`9c3dbfc`](https://github.com/LedgerHQ/agent-intent-sdk/commit/9c3dbfcc08f5ebfa69682d860d4c17bf90e42d81) Thanks [@michalmisiejuk-ext-collab](https://github.com/michalmisiejuk-ext-collab)! - The SDK no longer uses WebCrypto `crypto.subtle`, which Hermes lacks, and resolves through `require` as well as `import`; encrypted payloads and PKCE values are unchanged.
+
 ## 0.4.0
 
 ### Minor Changes
