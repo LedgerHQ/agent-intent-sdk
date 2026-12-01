@@ -476,6 +476,14 @@ describe("reviewer client: crafting and signing", () => {
     );
   });
 
+  it("returns only the receipt's transaction id", async () => {
+    const { client } = reviewer(json({ transactionId: "0xabc", extra: 1 }));
+
+    await expect(
+      client.submitSignature(INTENT_ID, { signature: EVM_SIGNATURE, revision: 1 }),
+    ).resolves.toStrictEqual({ transactionId: "0xabc" });
+  });
+
   it("submits the signature with the revision of the signed craft", async () => {
     const { client, fetcher } = reviewer(json({ transactionId: "0xabc" }));
 
@@ -574,13 +582,28 @@ describe("reviewer client: crafting and signing", () => {
     expect(outcome).toBe(400);
   });
 
-  it.each([{ transactionId: "" }, null])("rejects the receipt %j", async (receipt) => {
-    const { client } = reviewer(json(receipt));
+  it.each([
+    ["without a transaction id", json({ transactionId: "" })],
+    ["that is null", json(null)],
+    ["that is empty", new Response("", { status: 200 })],
+    ["that isn't JSON", new Response("<html></html>", { status: 200 })],
+  ])(
+    "rejects a receipt %s with the 2xx status, since the BFF holds the signature",
+    async (_, response) => {
+      const { client } = reviewer(response);
 
-    await expect(
-      client.submitSignature(INTENT_ID, { signature: EVM_SIGNATURE, revision: 1 }),
-    ).rejects.toThrow("BFF returned a signature receipt with an unexpected shape.");
-  });
+      const error = await client
+        .submitSignature(INTENT_ID, { signature: EVM_SIGNATURE, revision: 1 })
+        .catch((cause: unknown) => cause);
+
+      expect(error).toBeInstanceOf(AgentIntentHttpError);
+      expect(error).toMatchObject({
+        status: 200,
+        type: undefined,
+        message: "BFF returned a signature receipt with an unexpected shape.",
+      });
+    },
+  );
 });
 
 describe("reviewer client: agent profiles", () => {
@@ -721,10 +744,6 @@ describe("reviewer client: a 2xx body that isn't JSON", () => {
   it.each<[string, (client: AgentIntentReviewerClient) => Promise<unknown>]>([
     ["intent counts", (client) => client.getIntentStats()],
     ["a crafted transaction", (client) => client.craftIntent(INTENT_ID)],
-    [
-      "a signature receipt",
-      (client) => client.submitSignature(INTENT_ID, { signature: EVM_SIGNATURE, revision: 1 }),
-    ],
     ["agent profiles", (client) => client.listAgentProfiles()],
     ["an agent profile", (client) => client.getAgentProfile("02agent")],
   ])("names %s in the error", async (subject, call) => {
