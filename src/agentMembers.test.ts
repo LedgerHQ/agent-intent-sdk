@@ -31,7 +31,7 @@ describe("Trustchain member names", () => {
   });
 
   it("counts the name limit in UTF-16 units, so 41 emoji are over it", () => {
-    expect(() => encodeAgentMemberName("🤖".repeat(41))).toThrow("at most 80 characters");
+    expect(() => encodeAgentMemberName("🤖".repeat(41))).toThrow("at most 80 UTF-16 code units");
   });
 
   it.each([

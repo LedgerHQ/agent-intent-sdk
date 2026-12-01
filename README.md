@@ -300,14 +300,16 @@ const path = nextAgentSubtreePath(applicationPath, agentPublicKey, streams);
 ```
 
 A status the app couldn't read stays `"unknown"`, never `"missing"`, and a
-restore is offered only when the other Trustchain membership was read as
-present. An agent is an identify-only member (permissions 0). Its streams are
+restore is offered only when the BFF profile is present and the other Trustchain
+membership was read as present. An agent is an identify-only member (permissions 0). Its streams are
 generations of its own object below the App-18 application stream:
 `<applicationPath>/<object>'/<generation>'`, at most 6 levels deep. The helpers
 take only those streams, and the App-18 agents are their members. Agents enrolled
 before the web app moved them into their own streams can still be members of the
 application stream: add them with
-`mergeMembers(discoverAgentMembers(streams), legacyAgentMembers(applicationStream.members, currentMember.id))`.
+`mergeMembers(discoverAgentMembers(streams), legacyAgentMembers(members, currentMember.id))`, where
+`members` are the members of the application stream itself, the one at `applicationPath` that the
+trailing `/` leaves out.
 
 ## User-Agent
 

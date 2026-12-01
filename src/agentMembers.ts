@@ -33,7 +33,7 @@ export function normalizeAgentKey(pubkey: string): string {
 function assertDisplayName(name: string): void {
   if (name.trim().length === 0 || name.length > AGENT_NAME_MAX_LENGTH) {
     throw new AgentIntentSdkError(
-      `Trustchain member display name must be nonempty and at most ${AGENT_NAME_MAX_LENGTH} characters.`,
+      `Trustchain member display name must be nonempty and at most ${AGENT_NAME_MAX_LENGTH} UTF-16 code units.`,
     );
   }
   // LKRP would store a lone surrogate, such as a name cut in the middle of an emoji, as U+FFFD.
