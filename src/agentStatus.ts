@@ -64,7 +64,6 @@ export type ResolvedAgents<
   Member extends AgentIntentTrustchainMember = AgentIntentTrustchainMember,
 > = {
   source: "profiles" | "app18-fallback";
-  /** The profile list is still loading; nothing is claimed missing. */
   loading: boolean;
   agents: ResolvedAgent<Member>[];
   /** App-18 agent members without a profile; only set once profiles loaded. */

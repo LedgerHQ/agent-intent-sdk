@@ -46,9 +46,7 @@ export function isAgentIntentErrorType(value: unknown): value is AgentIntentErro
 }
 
 type BffRequestOptions = {
-  /** JSON by default, which is also what the BFF's error bodies are. */
   accept?: string;
-  /** A JSON body, already serialized. */
   body?: string;
 };
 
@@ -58,7 +56,6 @@ type BffRequester = {
     method: string,
     options?: BffRequestOptions,
   ): Promise<{ response: Response; body: string }>;
-  /** Throws the BFF's error for a non-2xx answer, and returns the body otherwise. */
   requestOk(url: URL, method: string, options?: BffRequestOptions): Promise<string>;
 };
 

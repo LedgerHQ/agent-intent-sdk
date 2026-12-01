@@ -110,7 +110,6 @@ export function mergeMembers<Member extends AgentIntentTrustchainMember>(
   return [...members.values()];
 }
 
-/** Agents still identified directly in a shared application stream. */
 export function legacyAgentMembers<Member extends AgentIntentTrustchainMember>(
   members: readonly Member[],
   currentMemberId: string,
