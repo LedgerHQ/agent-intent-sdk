@@ -9,8 +9,32 @@ import {
   TestSocket,
 } from "./enrollmentChannel.test-support.ts";
 
+const gcmHooks = vi.hoisted(() => ({ beforeNextDecrypt: undefined as (() => void) | undefined }));
+
+vi.mock("@noble/ciphers/aes.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@noble/ciphers/aes.js")>();
+  return {
+    ...actual,
+    gcm: (...args: Parameters<typeof actual.gcm>) => {
+      const cipher = actual.gcm(...args);
+      return {
+        ...cipher,
+        decrypt: (data: Uint8Array) => {
+          const hook = gcmHooks.beforeNextDecrypt;
+          gcmHooks.beforeNextDecrypt = undefined;
+          hook?.();
+          return cipher.decrypt(data);
+        },
+      };
+    },
+  };
+});
+
 describe("encrypted enrollment channel", () => {
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    gcmHooks.beforeNextDecrypt = undefined;
+    vi.useRealTimers();
+  });
 
   describe("host reconnect", () => {
     it("reopens the host socket at once after its candidate leaves and accepts a new candidate", async () => {
@@ -596,11 +620,7 @@ describe("encrypted enrollment channel", () => {
       const first = setup.candidate();
       await first.connect();
 
-      const decrypt = crypto.subtle.decrypt.bind(crypto.subtle);
-      vi.spyOn(crypto.subtle, "decrypt").mockImplementationOnce((...args) => {
-        setup.relay.hostSockets[0]?.drop();
-        return decrypt(...args);
-      });
+      gcmHooks.beforeNextDecrypt = () => setup.relay.hostSockets[0]?.drop();
       void first.deliver(completionFor(setup.agent.publicKey, "dropped")).catch(() => undefined);
       await vi.waitFor(() => expect(setup.relay.hostSockets).toHaveLength(2), { interval: 1 });
       await vi.advanceTimersByTimeAsync(setup.relay.peerCloseDelayMs);
@@ -617,16 +637,9 @@ describe("encrypted enrollment channel", () => {
       const candidate = setup.candidate();
       await candidate.connect();
 
-      const decrypt = crypto.subtle.decrypt.bind(crypto.subtle);
-      let decrypted: Promise<ArrayBuffer> | undefined;
-      vi.spyOn(crypto.subtle, "decrypt").mockImplementationOnce((...args) => {
-        setup.host.close();
-        decrypted = decrypt(...args);
-        return decrypted;
-      });
+      gcmHooks.beforeNextDecrypt = () => setup.host.close();
       void candidate.deliver(completionFor(setup.agent.publicKey, "late")).catch(() => undefined);
       await expect(waiting).rejects.toThrow(/has been closed/);
-      await decrypted;
       await vi.advanceTimersByTimeAsync(0);
       expect(setup.authenticate).not.toHaveBeenCalled();
       expect(setup.persist).not.toHaveBeenCalled();

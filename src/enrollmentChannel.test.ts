@@ -25,6 +25,7 @@ import {
   channelRequest,
   recoveryChannelRequest,
   completionFor,
+  pairedHost,
   shortTimeouts,
   reconnectTimeouts,
   TestRelay,
@@ -1133,6 +1134,24 @@ describe("encrypted enrollment channel", () => {
         "reset": "{"version":1,"publisher":"02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5","message":"Failure","payload":{"type":"UNEXPECTED_SHARE_CREDENTIAL","message":"AAECAwQFBgcICQoLMvGv9GRJz8PIFqp9Aoswe10eYUebMEJWG0Vl7o6LvAr4qg=="}}",
       }
     `);
+  });
+
+  it("pairs a host and a candidate without WebCrypto subtle, as on Hermes", async () => {
+    vi.stubGlobal("crypto", {
+      getRandomValues: globalThis.crypto.getRandomValues.bind(globalThis.crypto),
+    });
+
+    try {
+      expect(globalThis.crypto.subtle).toBeUndefined();
+      const setup = pairedHost();
+      const { waiting } = setup.start();
+      await expect(
+        setup.candidate().deliver(completionFor(setup.agent.publicKey, "without-subtle")),
+      ).resolves.toBeUndefined();
+      await expect(waiting).resolves.toMatchObject({ trustchainId: "without-subtle" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("does not expose protocol-vector helpers from the package root", () => {
