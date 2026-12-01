@@ -1,4 +1,5 @@
 import { secp256k1 } from "@noble/curves/secp256k1.js";
+import { parseAgentIntentAppUrl } from "./appUrl.ts";
 import { AgentIntentSdkError, bytesToHex, hexToBytes } from "./bytes.ts";
 import {
   isAgentSource,
@@ -167,7 +168,7 @@ export function agentRecoverySearch(request: AgentRecoveryRequest): Record<strin
 }
 
 export function createAgentRecoveryUrl(baseUrl: string, request: AgentRecoveryRequest): string {
-  const url = new URL("/agents/new", baseUrl);
+  const url = new URL("/agents/new", parseAgentIntentAppUrl(baseUrl));
   url.search = new URLSearchParams(agentRecoverySearch(request)).toString();
   return url.toString();
 }

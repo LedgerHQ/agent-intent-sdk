@@ -1,3 +1,4 @@
+export { AGENT_INTENT_LEDGER_WALLET_URL } from "./appUrl.ts";
 export {
   encodeAgentMemberName,
   encodeBrowserMemberName,

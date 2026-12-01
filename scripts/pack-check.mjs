@@ -44,6 +44,15 @@ try {
       'if (!/^[0-9a-f]{32}$/.test(createNonce())) throw new Error("SDK smoke test failed.");\n',
   );
   run("node", ["smoke.mjs"], consumerDirectory);
+  // Re.Pack (Ledger Wallet) turns imports into `require`, which only the "default" export answers.
+  const requireResolved = run(
+    "node",
+    ["-p", 'require.resolve("@ledgerhq/agent-intent-sdk")'],
+    consumerDirectory,
+  ).trim();
+  if (!requireResolved.endsWith(path.join("dist", "index.js"))) {
+    throw new Error(`The package does not resolve through require: ${requireResolved}.`);
+  }
 
   const manifest = JSON.parse(
     await readFile(
