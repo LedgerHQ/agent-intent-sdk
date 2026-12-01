@@ -286,7 +286,30 @@ const prompt = buildAgentSetupPrompt(window.location.origin);
 ```
 
 An https app is named by its host (`app.agents.ledger.com`), an http one by its full origin
-(`http://localhost:5173`). The wallet-cli skill holds the enrollment steps.
+(`http://localhost:5173`), and Ledger Wallet by its link (see below). The wallet-cli skill holds
+the enrollment steps.
+
+## Links that open Ledger Wallet
+
+`AGENT_INTENT_LEDGER_WALLET_URL` (`ledgerwallet://agent-intent/`) takes the place of the app's URL,
+so the same links open Ledger Wallet instead of the Agent Intent web app:
+
+```ts
+createAgentEnrollmentUrl(AGENT_INTENT_LEDGER_WALLET_URL, request); // ledgerwallet://agent-intent/agents/new?…
+createAgentRecoveryUrl(AGENT_INTENT_LEDGER_WALLET_URL, request);
+buildAgentSetupPrompt(AGENT_INTENT_LEDGER_WALLET_URL); // "… enroll an agent with Ledger Wallet (ledgerwallet://agent-intent/)."
+
+const client = createAgentIntentClient({ ...options, appUrl: AGENT_INTENT_LEDGER_WALLET_URL });
+await client.createSendIntent(intent); // ledgerwallet://agent-intent/intents/<id>
+```
+
+The paths and query parameters are the web app's, so the Ledger Wallet handler checks a link with
+the same `validateAgentEnrollment` and `validateAgentRecovery`. Like the web app, it must also
+refuse a link without a channel, and one whose channel is for another environment: the agent waits
+on the relay of the environment it signed into the link. `appUrl` defaults to the
+environment's web app (`AGENT_INTENT_FRONTEND_URLS`), and an http(s) one keeps only its origin. The
+client, the link builders and the prompt take an http(s) URL without credentials or
+`ledgerwallet://agent-intent/`, and throw for anything else.
 
 ## Encrypted enrollment completion
 

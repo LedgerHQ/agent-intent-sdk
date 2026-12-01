@@ -1,4 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
+import { AGENT_INTENT_LEDGER_WALLET_URL } from "./appUrl.ts";
+import { AgentIntentSdkError } from "./bytes.ts";
 import { SUPPORTED_AGENT_SOURCES, type AgentSource } from "./enrollment.ts";
 import { createSoftwareAgentIdentity } from "./identity.ts";
 import {
@@ -133,6 +135,35 @@ describe("agent recovery protocol", () => {
       ),
     ).toMatchObject({ status: "invalid", reason: "malformed" });
   });
+
+  it("builds a Ledger Wallet link whose query the shared validator accepts", () => {
+    const request = createAgentRecoveryRequest(identity, {
+      ...input,
+      channel: { environment: "production", hostPublicKey },
+    });
+    const link = new URL(createAgentRecoveryUrl(AGENT_INTENT_LEDGER_WALLET_URL, request));
+
+    expect(`${link.protocol}//${link.host}${link.pathname}`).toBe(
+      "ledgerwallet://agent-intent/agents/new",
+    );
+    expect(validateAgentRecovery(Object.fromEntries(link.searchParams), NOW)).toEqual({
+      status: "valid",
+      request,
+    });
+  });
+
+  it.each(["ledgerwallet://wc/", "https://user:secret@app.example/"])(
+    "refuses %s as the link base",
+    (baseUrl) => {
+      const request = createAgentRecoveryRequest(identity, input);
+
+      expect(() => createAgentRecoveryUrl(baseUrl, request)).toThrow(
+        new AgentIntentSdkError(
+          "The Agent Intent app URL must be an http(s) URL without credentials, or ledgerwallet://agent-intent/.",
+        ),
+      );
+    },
+  );
 
   it("binds completion to the same public key, previous Trustchain, and request", () => {
     const payload = serializeAgentRecoveryCompletion({
