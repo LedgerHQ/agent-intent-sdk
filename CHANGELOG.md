@@ -1,5 +1,11 @@
 # @ledgerhq/agent-intent-sdk
 
+## 0.6.1
+
+### Patch Changes
+
+- [#85](https://github.com/LedgerHQ/agent-intent-sdk/pull/85) [`e51c7c1`](https://github.com/LedgerHQ/agent-intent-sdk/commit/e51c7c1514a3221f173757ba021fd962f98a1b59) Thanks [@Justkant](https://github.com/Justkant)! - Avoid polynomial regular expression backtracking when stripping trailing slashes from `keycloak.baseUrl` during agent authentication.
+
 ## 0.6.0
 
 ### Minor Changes
