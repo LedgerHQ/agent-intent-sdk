@@ -100,8 +100,10 @@ export function swapApprovalRefusal(
   }
   if (!revertsUnlessAllowanceIsZero(quote)) return undefined;
   const { allowanceAmount } = quote;
-  if (allowanceAmount === undefined || allowanceAmount < 0n) return "allowance_unknown";
-  return allowanceAmount > 0n ? "allowance_left" : undefined;
+  if (allowanceAmount === 0n) return undefined;
+  return typeof allowanceAmount === "bigint" && allowanceAmount > 0n
+    ? "allowance_left"
+    : "allowance_unknown";
 }
 
 export function canApproveSwapQuote<Quote extends SwapApprovalQuote>(

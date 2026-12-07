@@ -230,6 +230,17 @@ describe("swapApprovalRefusal", () => {
     expect(swapApprovalRefusal(quote, { ...sellsUsdcOnEthereum, ...overrides })).toBe(reason);
   });
 
+  it.each([null, Number.NaN, "0", 0])(
+    "keeps the USDT allowance %o unknown, since only 0n is a zero allowance",
+    (allowanceAmount) => {
+      const quote = { ...usdtWith(), allowanceAmount } as unknown as SwapApprovalQuote;
+      expect(swapApprovalRefusal(quote, { ...sellsUsdcOnEthereum, ...sellsUsdt })).toBe(
+        "allowance_unknown",
+      );
+      expect(canApproveSwapQuote(quote, { ...sellsUsdcOnEthereum, ...sellsUsdt })).toBe(false);
+    },
+  );
+
   it.each<[string, SwapApprovalQuote, Partial<SwapApprovalContext>, SwapApprovalRefusal]>([
     [
       "the route before the approval",
