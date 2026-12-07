@@ -422,6 +422,34 @@ describe("agent authentication contract", () => {
       "keycloak-challenge authentication request failed with HTTP 400: Restart login cookie not found.",
     );
   });
+
+  it("strips trailing slashes from keycloak.baseUrl without duplicating separators", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ tlv: CHALLENGE_TLV, json: { host: "trustchain.example" } }),
+      )
+      .mockResolvedValueOnce(Response.json("authorization-code"))
+      .mockResolvedValueOnce(Response.json({ access_token: "idp-token" }))
+      .mockResolvedValueOnce(Response.json({ access_token: "agent-token", expires_in: 300 }));
+    const provider = createAgentTokenProvider({
+      identity: createSoftwareAgentIdentity(SECRET_KEY),
+      trustchainId: "trustchain-id",
+      keycloak: { ...KEYCLOAK, baseUrl: `${KEYCLOAK.baseUrl}///` },
+      fetch: fetcher,
+    });
+
+    await expect(provider.withAccessToken((token) => Promise.resolve(token))).resolves.toBe(
+      "agent-token",
+    );
+    const challengeUrl = new URL(String(fetcher.mock.calls[0]?.[0]));
+    expect(challengeUrl.origin + challengeUrl.pathname).toBe(
+      "https://keycloak.example/realms/agent-intent-customers/protocol/openid-connect/auth",
+    );
+    expect(challengeUrl.searchParams.get("redirect_uri")).toBe(
+      "https://keycloak.example/realms/agent-intent-customers/broker/lkrp/endpoint",
+    );
+  });
 });
 
 describe("intent signing contract", () => {
