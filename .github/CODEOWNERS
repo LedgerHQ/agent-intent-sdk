@@ -1,0 +1,10 @@
+# CODEOWNERS
+#
+# Per Ledger's repository policy:
+# https://github.com/LedgerHQ/security-handbook/blob/master/policies/repository.md
+#
+# GitHub reads this file from .github/CODEOWNERS with the highest priority.
+# A fallback owner (*) is required so there is always a reachable point of contact.
+
+# Fallback owners — cover the entire repository
+*                          @LedgerHQ/agentic-core @Justkant @oscarchaix
