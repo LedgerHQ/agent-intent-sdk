@@ -9,12 +9,15 @@ import {
   parseErc20Approval,
   type SwapApprovalContext,
   type SwapApprovalQuote,
+  type SwapApprovalRefusal,
+  swapApprovalRefusal,
 } from "./swapApproval.ts";
 
 const USDC = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
 const USDT = "0xdac17f958d2ee523a2206206994597c13d831ec7";
 const SPENDER = "0x111111125421ca6dc452d289314280a0f8842a65";
 const VELORA = "0x6a000f20005980200259b80c5102003040001068";
+const ZERO_ADDRESS = `0x${"0".repeat(40)}`;
 const word = (hex: string) => hex.replace(/^0x/, "").padStart(64, "0");
 const APPROVE_CALLDATA = `0x095ea7b3${word(SPENDER)}${word("ffff")}`;
 
@@ -118,93 +121,142 @@ describe("isSwapApprovalRequired", () => {
   });
 });
 
+const approvable: SwapApprovalQuote = {
+  approvalRequired: true,
+  allowanceSpender: SPENDER,
+  allowanceToken: USDC,
+};
+const sellsUsdcOnEthereum: SwapApprovalContext = {
+  network: "ethereum",
+  swapsWithCalldata: true,
+  soldTokenContract: USDC,
+};
+const usdtWith = (allowanceAmount?: bigint): SwapApprovalQuote => ({
+  ...approvable,
+  allowanceToken: USDT,
+  ...(allowanceAmount === undefined ? {} : { allowanceAmount }),
+});
+const sellsUsdt = { soldTokenContract: USDT };
+const mixedCaseUsdc = `0x${USDC.slice(2).toUpperCase()}`;
+
+const approvalCases: [string, SwapApprovalQuote, Partial<SwapApprovalContext>, boolean][] = [
+  ["accepts an approval of the sold token", approvable, {}, true],
+  ["accepts a sold token in mixed case", approvable, { soldTokenContract: mixedCaseUsdc }, true],
+  [
+    "accepts an approved token in mixed case",
+    { ...approvable, allowanceToken: mixedCaseUsdc },
+    {},
+    true,
+  ],
+  [
+    "accepts another token with an allowance left",
+    { ...approvable, allowanceAmount: 1n },
+    {},
+    true,
+  ],
+  ["accepts USDT with a zero allowance", usdtWith(0n), sellsUsdt, true],
+  ["refuses another network", approvable, { network: "ethereum_sepolia" }, false],
+  ["refuses a quote that needs no approval", { ...approvable, approvalRequired: false }, {}, false],
+  ["refuses a Permit2 quote", { ...approvable, permitRequired: true }, {}, false],
+  ["refuses a provider without calldata", approvable, { swapsWithCalldata: false }, false],
+  ["refuses a quote with no spender", { approvalRequired: true, allowanceToken: USDC }, {}, false],
+  [
+    "refuses a spender that isn't an address",
+    { ...approvable, allowanceSpender: "router" },
+    {},
+    false,
+  ],
+  [
+    "refuses the zero address as the spender",
+    { ...approvable, allowanceSpender: ZERO_ADDRESS },
+    {},
+    false,
+  ],
+  [
+    "refuses an approved token that isn't an address",
+    { ...approvable, allowanceToken: "usdc" },
+    { soldTokenContract: "usdc" },
+    false,
+  ],
+  ["refuses an approval of another token", approvable, sellsUsdt, false],
+  ["refuses a native sale", approvable, { soldTokenContract: undefined }, false],
+  [
+    "refuses a native sale whose approval names no token",
+    { approvalRequired: true, allowanceSpender: SPENDER },
+    { soldTokenContract: undefined },
+    false,
+  ],
+  ["refuses USDT with an allowance left", usdtWith(1n), sellsUsdt, false],
+  ["refuses USDT with an unknown allowance", usdtWith(), sellsUsdt, false],
+  ["refuses USDT with a negative allowance", usdtWith(-1n), sellsUsdt, false],
+  [
+    "refuses the USDT reset to 0, which canResetSwapAllowance accepts",
+    { ...usdtWith(1n), approvalAmount: 0n },
+    sellsUsdt,
+    false,
+  ],
+];
+
 describe("canApproveSwapQuote", () => {
-  const approvable: SwapApprovalQuote = {
-    approvalRequired: true,
-    allowanceSpender: SPENDER,
-    allowanceToken: USDC,
-  };
-  const context: SwapApprovalContext = {
-    network: "ethereum",
-    swapsWithCalldata: true,
-    soldTokenContract: USDC,
-  };
-
-  const usdtWith = (allowanceAmount?: bigint): SwapApprovalQuote => ({
-    ...approvable,
-    allowanceToken: USDT,
-    ...(allowanceAmount === undefined ? {} : { allowanceAmount }),
+  it.each(approvalCases)("%s", (_, quote, overrides, expected) => {
+    expect(canApproveSwapQuote(quote, { ...sellsUsdcOnEthereum, ...overrides })).toBe(expected);
   });
-  const sellsUsdt = { soldTokenContract: USDT };
-  const mixedCaseUsdc = `0x${USDC.slice(2).toUpperCase()}`;
+});
 
-  it.each<[string, SwapApprovalQuote, Partial<SwapApprovalContext>, boolean]>([
-    ["accepts an approval of the sold token", approvable, {}, true],
-    ["accepts a sold token in mixed case", approvable, { soldTokenContract: mixedCaseUsdc }, true],
+describe("swapApprovalRefusal", () => {
+  it.each(approvalCases)(
+    "has no reason exactly when canApproveSwapQuote accepts: %s",
+    (_, quote, overrides, accepted) => {
+      const refusal = swapApprovalRefusal(quote, { ...sellsUsdcOnEthereum, ...overrides });
+      expect(refusal === undefined).toBe(accepted);
+    },
+  );
+
+  it.each(
+    Object.entries({
+      network_unsupported: [approvable, { network: "ethereum_sepolia" }],
+      approval_not_required: [{ ...approvable, approvalRequired: false }, {}],
+      permit_required: [{ ...approvable, permitRequired: true }, {}],
+      provider_without_calldata: [approvable, { swapsWithCalldata: false }],
+      spender_invalid: [{ ...approvable, allowanceSpender: "router" }, {}],
+      spender_zero_address: [{ ...approvable, allowanceSpender: ZERO_ADDRESS }, {}],
+      token_invalid: [{ ...approvable, allowanceToken: "usdc" }, { soldTokenContract: "usdc" }],
+      sold_token_contract_unknown: [approvable, { soldTokenContract: undefined }],
+      approves_another_token: [approvable, sellsUsdt],
+      allowance_unknown: [usdtWith(), sellsUsdt],
+      allowance_left: [usdtWith(1n), sellsUsdt],
+    } satisfies Record<SwapApprovalRefusal, [SwapApprovalQuote, Partial<SwapApprovalContext>]>),
+  )("returns %s", (reason, [quote, overrides]) => {
+    expect(swapApprovalRefusal(quote, { ...sellsUsdcOnEthereum, ...overrides })).toBe(reason);
+  });
+
+  it.each([null, Number.NaN, "0", 0])(
+    "keeps the USDT allowance %o unknown, since only 0n is a zero allowance",
+    (allowanceAmount) => {
+      const quote = { ...usdtWith(), allowanceAmount } as unknown as SwapApprovalQuote;
+      expect(swapApprovalRefusal(quote, { ...sellsUsdcOnEthereum, ...sellsUsdt })).toBe(
+        "allowance_unknown",
+      );
+      expect(canApproveSwapQuote(quote, { ...sellsUsdcOnEthereum, ...sellsUsdt })).toBe(false);
+    },
+  );
+
+  it.each<[string, SwapApprovalQuote, Partial<SwapApprovalContext>, SwapApprovalRefusal]>([
     [
-      "accepts an approved token in mixed case",
-      { ...approvable, allowanceToken: mixedCaseUsdc },
-      {},
-      true,
-    ],
-    [
-      "accepts another token with an allowance left",
-      { ...approvable, allowanceAmount: 1n },
-      {},
-      true,
-    ],
-    ["accepts USDT with a zero allowance", usdtWith(0n), sellsUsdt, true],
-    ["refuses another network", approvable, { network: "ethereum_sepolia" }, false],
-    [
-      "refuses a quote that needs no approval",
-      { ...approvable, approvalRequired: false },
-      {},
-      false,
-    ],
-    ["refuses a Permit2 quote", { ...approvable, permitRequired: true }, {}, false],
-    ["refuses a provider without calldata", approvable, { swapsWithCalldata: false }, false],
-    [
-      "refuses a quote with no spender",
-      { approvalRequired: true, allowanceToken: USDC },
-      {},
-      false,
-    ],
-    [
-      "refuses a spender that isn't an address",
+      "the route before the approval",
       { ...approvable, allowanceSpender: "router" },
-      {},
-      false,
+      { network: "ethereum_sepolia" },
+      "network_unsupported",
     ],
     [
-      "refuses the zero address as the spender",
-      { ...approvable, allowanceSpender: `0x${"0".repeat(40)}` },
-      {},
-      false,
-    ],
-    [
-      "refuses an approved token that isn't an address",
-      { ...approvable, allowanceToken: "usdc" },
-      { soldTokenContract: "usdc" },
-      false,
-    ],
-    ["refuses an approval of another token", approvable, sellsUsdt, false],
-    ["refuses a native sale", approvable, { soldTokenContract: undefined }, false],
-    [
-      "refuses a native sale whose approval names no token",
+      "the approval before the sold token",
       { approvalRequired: true, allowanceSpender: SPENDER },
       { soldTokenContract: undefined },
-      false,
+      "token_invalid",
     ],
-    ["refuses USDT with an allowance left", usdtWith(1n), sellsUsdt, false],
-    ["refuses USDT with an unknown allowance", usdtWith(), sellsUsdt, false],
-    [
-      "refuses the USDT reset to 0, which canResetSwapAllowance accepts",
-      { ...usdtWith(1n), approvalAmount: 0n },
-      sellsUsdt,
-      false,
-    ],
-  ])("%s", (_, quote, overrides, expected) => {
-    expect(canApproveSwapQuote(quote, { ...context, ...overrides })).toBe(expected);
+    ["the sold token before the allowance", usdtWith(1n), {}, "approves_another_token"],
+  ])("returns the first rule a quote breaks, %s", (_, quote, overrides, reason) => {
+    expect(swapApprovalRefusal(quote, { ...sellsUsdcOnEthereum, ...overrides })).toBe(reason);
   });
 });
 
@@ -248,6 +300,7 @@ describe("canResetSwapAllowance", () => {
 
     expect(canResetSwapAllowance(quote, context)).toBe(true);
     expect(canApproveSwapQuote(quote, context)).toBe(false);
+    expect(swapApprovalRefusal(quote, context)).toBe("allowance_left");
   });
 
   it.each<[string, SwapApprovalQuote, Partial<SwapApprovalContext>, boolean]>([
@@ -277,7 +330,7 @@ describe("canResetSwapAllowance", () => {
     ["refuses a native sale", reset, { soldTokenContract: undefined }, false],
     [
       "refuses the zero address as the spender",
-      { ...reset, allowanceSpender: `0x${"0".repeat(40)}` },
+      { ...reset, allowanceSpender: ZERO_ADDRESS },
       {},
       false,
     ],
