@@ -80,7 +80,7 @@ async function authenticateAgent(
   keycloak: AgentKeycloakConfig,
   fetcher: typeof globalThis.fetch,
 ): Promise<{ accessToken: string; expiresAt?: number }> {
-  const realmBaseUrl = `${keycloak.baseUrl.replace(/\/+$/, "")}/realms/${keycloak.realm}`;
+  const realmBaseUrl = `${stripTrailingSlashes(keycloak.baseUrl)}/realms/${keycloak.realm}`;
   const redirectUri = `${realmBaseUrl}/broker/${keycloak.brokerId}/endpoint`;
   const pkce = keycloak.disablePkce ? undefined : createPkcePair();
   const challengeUrl = new URL(`${realmBaseUrl}/protocol/openid-connect/auth`);
@@ -181,6 +181,12 @@ async function authenticateAgent(
     accessToken: exchanged.access_token,
     ...(expiresIn === undefined ? {} : { expiresAt: Date.now() + expiresIn * 1000 }),
   };
+}
+
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === "/") end -= 1;
+  return end === value.length ? value : value.slice(0, end);
 }
 
 function createPkcePair(): { codeVerifier: string; codeChallenge: string } {
