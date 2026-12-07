@@ -1,5 +1,11 @@
 # @ledgerhq/agent-intent-sdk
 
+## 0.6.0
+
+### Minor Changes
+
+- [#81](https://github.com/LedgerHQ/agent-intent-sdk/pull/81) [`ce4b202`](https://github.com/LedgerHQ/agent-intent-sdk/commit/ce4b2028a2a66897450b150c58cd7eb6c77af0e8) Thanks [@michaldebek-ext-max](https://github.com/michaldebek-ext-max)! - Add `swapApprovalRefusal`, which returns the `SwapApprovalRefusal` reason why `canApproveSwapQuote` refuses a swap quote's token approval, or `undefined` when it accepts it.
+
 ## 0.5.0
 
 ### Minor Changes
