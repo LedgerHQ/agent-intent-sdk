@@ -294,15 +294,19 @@ streams by shape, so the SDK doesn't depend on LKRP.
 import {
   deriveAgentRestore,
   discoverAgentMembers,
+  isAgentSubtreeStreamPath,
   nextAgentSubtreePath,
   resolveAgents,
 } from "@ledgerhq/agent-intent-sdk";
 
 // `getStreams` needs @ledgerhq/ledger-key-ring-protocol 1.3.0. The trailing `/` leaves
 // the application stream itself out.
-const streams = await lkrp.getStreams(trustchain, memberCredentials, {
+const descendants = await lkrp.getStreams(trustchain, memberCredentials, {
   pathPrefix: `${applicationPath}/`,
 });
+const streams = descendants.filter((stream) =>
+  isAgentSubtreeStreamPath(applicationPath, stream.path),
+);
 const { agents, unrecognized } = resolveAgents({
   profiles: { status: "success", profiles: await reviewer.listAgentProfiles() },
   // `undefined` while the App-18 session is unknown.
@@ -321,8 +325,9 @@ A status the app couldn't read stays `"unknown"`, never `"missing"`, and a
 restore is offered only when the BFF profile is present and the other Trustchain
 membership was read as present. An agent is an identify-only member (permissions 0). Its streams are
 generations of its own object below the App-18 application stream:
-`<applicationPath>/<object>'/<generation>'`, at most 6 levels deep. The helpers
-take only those streams, and the App-18 agents are their members. Agents enrolled
+`<applicationPath>/<object>'/<generation>'`, at most 6 levels deep.
+`discoverAgentMembers` doesn't check paths, so pass it only those streams: the
+App-18 agents are their members. Agents enrolled
 before the web app moved them into their own streams can still be members of the
 application stream: add them with
 `mergeMembers(discoverAgentMembers(streams), legacyAgentMembers(members, currentMember.id))`, where
