@@ -60,7 +60,7 @@ jobs:
 
       # No dependency cache in a job that holds CI_BOT_TOKEN.
       - name: Set up toolchain
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           cache: false
           minimum_release_age: 7d
@@ -99,7 +99,7 @@ jobs:
 
       # No dependency cache in the job that holds publish credentials.
       - name: Set up toolchain
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           cache: false
           minimum_release_age: 7d
