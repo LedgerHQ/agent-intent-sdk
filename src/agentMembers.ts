@@ -7,8 +7,8 @@ const MEMBER_NAME_NAMESPACE = "agent-intent";
 const MEMBER_NAME_VERSION = "v1";
 // LKRP's identify-only `Permissions.MEMBER`, which App-18 gives every agent.
 const AGENT_MEMBER_PERMISSIONS = 0;
-// LKRP writes each TLV length in one byte, and an AddMember command holds 43 bytes besides the name.
-const MEMBER_NAME_MAX_BYTES = 212;
+// The Ledger Sync app keeps at most 100 bytes of a member name (`MAX_NAME_LEN`) and refuses more.
+const MEMBER_NAME_MAX_BYTES = 100;
 
 export function encodeBrowserMemberName(name: string): string {
   assertDisplayName(name);

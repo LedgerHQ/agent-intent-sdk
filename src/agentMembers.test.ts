@@ -48,22 +48,27 @@ describe("Trustchain member names", () => {
     expect(() => encodeAgentMemberName("\uDC00a")).toThrow("must be well-formed Unicode");
   });
 
-  it("accepts an agent name of 212 UTF-8 bytes, the most an LKRP member name holds", () => {
-    const name = `${"中".repeat(70)}ab`;
+  it("accepts member names of 100 UTF-8 bytes, the most the Ledger Sync app stores", () => {
+    const agentName = `${"中".repeat(33)}a`;
+    // 24 bytes of prefix, then 9 per percent-encoded "中" and 1 per "a": 100.
+    const browserName = `${"中".repeat(8)}${"a".repeat(4)}`;
+    const browserMemberName = encodeBrowserMemberName(browserName);
 
-    expect(new TextEncoder().encode(name)).toHaveLength(212);
-    expect(encodeAgentMemberName(name)).toBe(name);
+    expect(new TextEncoder().encode(agentName)).toHaveLength(100);
+    expect(encodeAgentMemberName(agentName)).toBe(agentName);
+    expect(browserMemberName).toBe(`agent-intent:v1:browser:${encodeURIComponent(browserName)}`);
+    expect(new TextEncoder().encode(browserMemberName)).toHaveLength(100);
   });
 
   it.each([
-    ["an agent name over 212 UTF-8 bytes", () => encodeAgentMemberName("中".repeat(71))],
-    // 24 bytes of prefix, then 9 per percent-encoded "中": 213.
+    ["an agent name of 101 UTF-8 bytes", () => encodeAgentMemberName(`${"中".repeat(33)}ab`)],
+    // 24 bytes of prefix, then 9 per percent-encoded "中" and 1 per "a": 101.
     [
-      "a browser name whose encoding exceeds 212 bytes",
-      () => encodeBrowserMemberName("中".repeat(21)),
+      "a browser name whose encoding takes 101 bytes",
+      () => encodeBrowserMemberName(`${"中".repeat(8)}${"a".repeat(5)}`),
     ],
   ])("rejects %s", (_, encode) => {
-    expect(encode).toThrow("at most 212 bytes in UTF-8");
+    expect(encode).toThrow("at most 100 bytes in UTF-8");
     expect(encode).toThrow(AgentIntentSdkError);
   });
 
