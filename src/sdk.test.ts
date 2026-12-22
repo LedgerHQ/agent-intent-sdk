@@ -1202,3 +1202,123 @@ describe("agent intent cancellation", () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("agent's own profile", () => {
+  const identity = createSoftwareAgentIdentity(SECRET_KEY);
+  const PROFILE = {
+    agentPubkey: identity.publicKey,
+    profile: {
+      name: "Rebalancer",
+      description: "Rebalances weekly.",
+      source: "openclaw",
+      iconRef: "agent-mark:v1:2:1",
+    },
+    createdAt: "2026-12-21T10:00:00Z",
+    updatedAt: "2026-12-21T10:05:00Z",
+  };
+
+  function profileClient(...responses: Response[]) {
+    const fetcher = vi.fn<typeof fetch>();
+    for (const response of responses) fetcher.mockResolvedValueOnce(response);
+    const client = createAgentIntentClient({
+      bffBaseUrl: "https://bff.example/agent-intent",
+      identity,
+      trustchainId: "trustchain-id",
+      environment: "staging",
+      tokenProvider: {
+        withAccessToken: async (query, retryWhen) => {
+          const result = await query("agent-token");
+          return retryWhen?.(result) ? query("fresh-token") : result;
+        },
+      },
+      fetch: fetcher,
+    });
+    return { client, fetcher };
+  }
+
+  it("reads the profile saved under the agent's own key, with the name the user gave it", async () => {
+    const { client, fetcher } = profileClient(new Response(JSON.stringify(PROFILE)));
+
+    await expect(client.getOwnProfile()).resolves.toEqual(PROFILE);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledWith(
+      new URL(`https://bff.example/agent-intent/v1/agent-profiles/${identity.publicKey}`),
+      expect.objectContaining({
+        method: "GET",
+        headers: expect.objectContaining({ Authorization: "Bearer agent-token" }),
+      }),
+    );
+  });
+
+  it("resolves undefined while the user has saved no profile", async () => {
+    const { client } = profileClient(
+      new Response(JSON.stringify({ message: "Agent profile not found." }), { status: 404 }),
+    );
+
+    await expect(client.getOwnProfile()).resolves.toBeUndefined();
+  });
+
+  it.each([
+    [403, { type: "unexpected_caller", message: "This endpoint does not accept this caller." }],
+    [404, { message: "Not found" }],
+  ])("reports a %i that is not a missing profile as an HTTP error", async (status, body) => {
+    const { client } = profileClient(new Response(JSON.stringify(body), { status }));
+
+    const error = await client.getOwnProfile().catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(AgentIntentHttpError);
+    expect(error).toMatchObject({ status });
+  });
+
+  it("refuses a profile with an unexpected shape", async () => {
+    const { client } = profileClient(
+      new Response(JSON.stringify({ ...PROFILE, profile: { name: "Rebalancer" } })),
+    );
+
+    await expect(client.getOwnProfile()).rejects.toThrow(
+      "BFF returned an agent profile with an unexpected shape.",
+    );
+  });
+
+  it("rejects an identity key that can't be a path segment, without calling the BFF", async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    const client = createAgentIntentClient({
+      bffBaseUrl: "https://bff.example/agent-intent",
+      identity: { ...identity, publicKey: ".." },
+      trustchainId: "trustchain-id",
+      environment: "staging",
+      tokenProvider: staticAccessTokenProvider("agent-token"),
+      fetch: fetcher,
+    });
+
+    await expect(client.getOwnProfile()).rejects.toThrow('Invalid agent public key: "..".');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("retries once with a fresh token after a 401", async () => {
+    const { client, fetcher } = profileClient(
+      new Response(null, { status: 401 }),
+      new Response(JSON.stringify(PROFILE)),
+    );
+
+    await expect(client.getOwnProfile()).resolves.toEqual(PROFILE);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher).toHaveBeenLastCalledWith(
+      expect.any(URL),
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: "Bearer fresh-token" }),
+      }),
+    );
+  });
+
+  it("gives up when the retry also gets a 401", async () => {
+    const { client, fetcher } = profileClient(
+      new Response(null, { status: 401 }),
+      new Response(null, { status: 401 }),
+    );
+
+    const error = await client.getOwnProfile().catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(AgentIntentHttpError);
+    expect(error).toMatchObject({ status: 401 });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+});
