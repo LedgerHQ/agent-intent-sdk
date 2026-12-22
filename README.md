@@ -240,6 +240,19 @@ signed, fails with `AgentIntentHttpError` `status` 400 and no `type`; call
 `getIntent` to see which. Only the user rejects, in Ledger's interface. An intent
 can't be edited: to change one, cancel it and create a new one.
 
+## Read the agent's own profile
+
+The user can change the name and description the agent proposed when they
+approve it. The agent reads what the user saved:
+
+```ts
+const record = await client.getOwnProfile();
+console.log(record?.profile.name);
+```
+
+It resolves `undefined` while the user has saved no profile, for example before
+the enrollment completes.
+
 ## Review intents in the user's app
 
 The user's app (the Agent Intent web app, Ledger Wallet) reads, signs and

@@ -15,8 +15,10 @@ import {
   httpError,
   intentListUrl,
   intentUrl,
+  pathSegmentUrl,
   withTrailingSlash,
 } from "./bffHttp.ts";
+import { isMissingProfileBody, parseProfile, type AgentProfileRecord } from "./agentProfile.ts";
 import { AgentIntentSdkError } from "./bytes.ts";
 import type { AgentIdentity } from "./identity.ts";
 import { withAgentUserAgent } from "./userAgent.ts";
@@ -68,6 +70,7 @@ export type AgentIntentClient = {
   createSwapIntent(intent: SwapIntent): Promise<string>;
   createSignedSwapIntent(intent: SwapIntent, nonce?: string): SignedSwapIntent;
   cancelIntent(intentId: string): Promise<void>;
+  getOwnProfile(): Promise<AgentProfileRecord | undefined>;
 };
 
 export function createAgentIntentClient(input: {
@@ -93,6 +96,7 @@ export function createAgentIntentClient(input: {
       fetch: input.authFetch ?? baseFetch,
     });
   const endpoint = new URL("v1/intents", withTrailingSlash(input.bffBaseUrl));
+  const profiles = new URL("v1/agent-profiles", withTrailingSlash(input.bffBaseUrl));
   const { request, requestOk } = createBffRequester(fetcher, tokenProvider);
 
   const submitIntent = async (requestBody: string): Promise<string> => {
@@ -132,6 +136,13 @@ export function createAgentIntentClient(input: {
     cancelIntent: async (intentId) => {
       const url = new URL("cancel", withTrailingSlash(intentUrl(endpoint, intentId).href));
       await requestOk(url, "POST");
+    },
+    getOwnProfile: async () => {
+      const url = pathSegmentUrl(profiles, input.identity.publicKey, "agent public key");
+      const { response, body } = await request(url, "GET");
+      if (response.status === 404 && isMissingProfileBody(body)) return undefined;
+      if (!response.ok) throw httpError(response, body);
+      return parseProfile(body);
     },
   };
 }
