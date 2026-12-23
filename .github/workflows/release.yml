@@ -60,7 +60,7 @@ jobs:
 
       # No dependency cache in a job that holds CI_BOT_TOKEN.
       - name: Set up toolchain
-        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           cache: false
           minimum_release_age: 7d
@@ -71,7 +71,7 @@ jobs:
       # CI_BOT_TOKEN rather than GITHUB_TOKEN: pull requests opened with GITHUB_TOKEN do
       # not trigger CI.
       - name: Create or update the version pull request
-        uses: changesets/action/version@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        uses: changesets/action/version@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
           github-token: ${{ secrets.CI_BOT_TOKEN }}
           commit-message: "chore(release): version package"
@@ -99,7 +99,7 @@ jobs:
 
       # No dependency cache in the job that holds publish credentials.
       - name: Set up toolchain
-        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           cache: false
           minimum_release_age: 7d
@@ -177,7 +177,7 @@ jobs:
       # nothing was packed, so a rerun recovers a release that reached JFrog but failed
       # before tagging.
       - name: Publish, tag and release
-        uses: changesets/action/publish@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        uses: changesets/action/publish@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         env:
           PACK_DIR: ${{ steps.pack.outputs.out-dir }}
         with:
