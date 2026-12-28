@@ -347,6 +347,19 @@ describe("resolveAgent", () => {
     expect(agent.status.profile).toBe("present");
   });
 
+  it.each(["claude-duet", "openai-dots", "venice-ai"])(
+    "keeps the supported source %s on a resolved profile",
+    (source) => {
+      const agent = resolveAgent({
+        pubkey: AGENT,
+        app18: authenticated([AGENT]),
+        profiles: loaded(profile(AGENT, source)),
+      });
+
+      expect(agent.profile?.profile.source).toBe(source);
+    },
+  );
+
   it("prefers a loaded profile list over the optional profile", () => {
     expect(
       resolveAgent({

@@ -25,6 +25,9 @@ export const SUPPORTED_AGENT_SOURCES = [
   "cursor",
   "muse",
   "grok-bot",
+  "claude-duet",
+  "openai-dots",
+  "venice-ai",
   "other",
 ] as const;
 
