@@ -130,6 +130,9 @@ describe("agent enrollment", () => {
       "cursor",
       "muse",
       "grok-bot",
+      "claude-duet",
+      "openai-dots",
+      "venice-ai",
       "other",
     ]);
   });
@@ -148,12 +151,21 @@ describe("agent enrollment", () => {
     });
   });
 
-  it.each(["trading", "Claude Code", "claude_code", "ledger-official", "", undefined, null, 42])(
-    "rejects uncontrolled source %s",
-    (source) => {
-      expect(isAgentSource(source)).toBe(false);
-    },
-  );
+  it.each([
+    "trading",
+    "Claude Code",
+    "claude_code",
+    "Claude Duet",
+    "openai_dots",
+    "venice",
+    "ledger-official",
+    "",
+    undefined,
+    null,
+    42,
+  ])("rejects uncontrolled source %s", (source) => {
+    expect(isAgentSource(source)).toBe(false);
+  });
 
   it("rejects a link whose source is outside the controlled list", () => {
     const request = createAgentEnrollmentRequest(createSoftwareAgentIdentity(SECRET_KEY), {
