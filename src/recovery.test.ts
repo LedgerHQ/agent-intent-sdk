@@ -51,12 +51,39 @@ describe("agent recovery protocol", () => {
     ).toMatchObject({ status: "invalid", reason: "malformed" });
     expect(
       validateAgentRecovery({ ...agentRecoverySearch(request), source: "trading" }, NOW),
-    ).toMatchObject({ status: "invalid", reason: "unsupported-source" });
-    expect(() =>
-      // @ts-expect-error trading is not an AgentRecoverySource; JS callers are still rejected.
-      createAgentRecoveryRequest(identity, { ...input, source: "trading" }),
-    ).toThrow(/not supported/);
+    ).toMatchObject({ status: "invalid", reason: "invalid-signature" });
+    expect(
+      validateAgentRecovery({ ...agentRecoverySearch(request), source: "Trading Bot" }, NOW),
+    ).toEqual({
+      status: "invalid",
+      reason: "malformed",
+      message: 'This agent recovery link is malformed: "source" has an invalid value.',
+      issues: [{ field: "source", problem: "invalid-value" }],
+    });
+    expect(() => createAgentRecoveryRequest(identity, { ...input, source: "Trading Bot" })).toThrow(
+      'This agent recovery link is malformed: "source" has an invalid value.',
+    );
   });
+
+  it.each([
+    ["unbound", {}],
+    ["channel-bound", { channel: { environment: "production", hostPublicKey } }],
+  ] as const)(
+    "recovers a %s profile saved with a source this SDK does not list yet",
+    (_, binding) => {
+      const request = createAgentRecoveryRequest(identity, {
+        ...input,
+        ...binding,
+        source: "acme-runtime",
+      });
+
+      expect(validateAgentRecovery(agentRecoverySearch(request), NOW)).toEqual({
+        status: "valid",
+        request,
+      });
+      expect(request.source).toBe("acme-runtime");
+    },
+  );
 
   it("accepts every supported agent source for recovery", () => {
     expect(SUPPORTED_AGENT_RECOVERY_SOURCES).toEqual(SUPPORTED_AGENT_SOURCES);
@@ -69,14 +96,14 @@ describe("agent recovery protocol", () => {
     }
   });
 
-  it("types recovery sources as AgentRecoverySource", () => {
-    expectTypeOf<AgentRecoverySource>().toEqualTypeOf<AgentSource>();
+  it("types recovery sources as any well-formed source", () => {
+    expectTypeOf<AgentRecoverySource>().toEqualTypeOf<string>();
     expectTypeOf<AgentRecoveryRequest["source"]>().toEqualTypeOf<AgentRecoverySource>();
     expectTypeOf<AgentRecoveryRequestInput["source"]>().toEqualTypeOf<AgentRecoverySource>();
+    expectTypeOf<AgentSource>().toExtend<AgentRecoverySource>();
     expect(isAgentRecoverySource("hermes")).toBe(true);
-    expect(isAgentRecoverySource("openclaw")).toBe(true);
-    expect(isAgentRecoverySource("codex")).toBe(true);
-    expect(isAgentRecoverySource("trading")).toBe(false);
+    expect(isAgentRecoverySource("acme-runtime")).toBe(true);
+    expect(isAgentRecoverySource("Trading Bot")).toBe(false);
     expect(isAgentRecoverySource(undefined)).toBe(false);
   });
 

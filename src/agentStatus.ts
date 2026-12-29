@@ -171,7 +171,10 @@ export function resolveAgent<Member extends AgentIntentTrustchainMember>({
   );
 }
 
-/** The BFF accepts any source, so a legacy or unknown one shows as `other` instead of hiding the agent. */
+/**
+ * Links and the BFF carry sources this SDK may not list (an agent newer than the app, a legacy
+ * value), so an unknown one shows as `other` instead of hiding the agent or its raw text.
+ */
 export function toKnownAgentSource(source: string): AgentSource {
   return isAgentSource(source) ? source : "other";
 }

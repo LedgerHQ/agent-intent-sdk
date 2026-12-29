@@ -258,9 +258,10 @@ describe("malformed link issues", () => {
     expect(validateAgentRecovery({ ...recoveryLink, expiresAt: "soon" }, NOW)).toMatchObject({
       message: 'This agent recovery link is malformed: "expiresAt" has an invalid value.',
     });
-    expect(
-      validateAgentEnrollment({ ...standardLink, expiresAt: "soon", source: "trading" }, NOW),
-    ).toMatchObject({ reason: "unsupported-source" });
+    expect(enrollmentIssues({ ...standardLink, expiresAt: "soon", source: "Trading" })).toEqual([
+      { field: "source", problem: "invalid-value" },
+      { field: "expiresAt", problem: "invalid-value" },
+    ]);
   });
 
   it("names the first issue in the message", () => {
@@ -307,7 +308,7 @@ describe("malformed link issues", () => {
     ).toEqual([{ field: "signature", problem: "truncated", expectedLength: 128 }]);
   });
 
-  it("keeps valid, tampered, expired and unsupported-source results unchanged", () => {
+  it("keeps valid, tampered and expired results unchanged", () => {
     expect(validateAgentEnrollment(channelLink, NOW)).toMatchObject({ status: "valid" });
     expect(validateAgentEnrollment({ ...channelLink, name: "Other Bot" }, NOW)).toEqual({
       status: "invalid",
@@ -322,8 +323,8 @@ describe("malformed link issues", () => {
     expect(validateAgentRecovery(recoveryLink, NOW)).toMatchObject({ status: "valid" });
     expect(validateAgentRecovery({ ...recoveryLink, source: "trading" }, NOW)).toEqual({
       status: "invalid",
-      reason: "unsupported-source",
-      message: "This agent source is not supported.",
+      reason: "invalid-signature",
+      message: "This agent recovery link has been changed or is not authentic.",
     });
   });
 });

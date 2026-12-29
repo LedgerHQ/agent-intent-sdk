@@ -461,6 +461,13 @@ link carried it, so treat it as untrusted text and don't show it as is.
 `AGENT_NAME_MAX_LENGTH` and `AGENT_DESCRIPTION_MAX_LENGTH` export the name and
 description limits the validators apply.
 
+`source` is checked for its shape, not against `SUPPORTED_AGENT_SOURCES`:
+lowercase letters, digits and dashes, at most `AGENT_SOURCE_MAX_LENGTH` (32)
+characters (`isAgentSourceFormat`). A signed link from an agent newer than the
+app therefore still enrolls, and `request.source` keeps the value it signed, so
+save that one. It comes from the link: show it through `toKnownAgentSource`,
+which turns a source this SDK does not list into `other`, never as is.
+
 ## Agent setup prompt
 
 The prompt a user pastes into their agent to enroll it with the app they are on:
@@ -569,9 +576,10 @@ retry for at least 7 seconds.
 ### Recovery
 
 A recovery request re-enrolls an existing agent key into its previous App-18
-Trustchain. Its `source` is an `AgentRecoverySource`, which is any supported
-`AgentSource` (see `isAgentRecoverySource`): recovery never depends on the
-source. Bind it to a channel host the same way:
+Trustchain. Its `source` is an `AgentRecoverySource`, which is any source in
+the `isAgentSourceFormat` shape, so an agent can recover a profile saved with a
+source this SDK does not list: recovery never depends on the source. Bind it to
+a channel host the same way:
 
 ```ts
 const request = createAgentRecoveryRequest(identity, {

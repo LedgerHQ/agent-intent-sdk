@@ -2,16 +2,15 @@ import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { parseAgentIntentAppUrl } from "./appUrl.ts";
 import { AgentIntentSdkError, bytesToHex, hexToBytes } from "./bytes.ts";
 import {
-  isAgentSource,
   SUPPORTED_AGENT_SOURCES,
   type AgentEnrollmentChannelBinding,
   type AgentEnrollmentRequest,
   type AgentEnrollmentValidation,
-  type AgentSource,
 } from "./enrollment.ts";
 import { SIGNATURE_COMPACT, sha256Digest, type AgentIdentity } from "./identity.ts";
 import {
   checkRecoveryLink,
+  isAgentSourceFormat,
   malformedLink,
   malformedLinkMessage,
   type AgentLinkIssue,
@@ -20,13 +19,16 @@ import {
 export const AGENT_RECOVERY_VERSION = "3";
 export const AGENT_RECOVERY_COMPLETION_VERSION = 3;
 /**
- * Agent sources that may re-enroll an existing identity into its previous App-18 Trustchain: every
- * supported agent source. Recovery never depends on the source; it is only a signed field.
+ * Agent sources a CLI offers for recovery: every supported agent source. Recovery never depends
+ * on the source; it is only a signed field.
  */
 export const SUPPORTED_AGENT_RECOVERY_SOURCES = SUPPORTED_AGENT_SOURCES;
 
-/** Agent source that may sign a recovery request. */
-export type AgentRecoverySource = AgentSource;
+/**
+ * Agent source that may sign a recovery request: any source in the `isAgentSourceFormat` shape,
+ * so an agent can recover a profile saved with a source this SDK does not list yet.
+ */
+export type AgentRecoverySource = string;
 
 /**
  * Signed request to re-enroll an existing agent key into its previous App-18
@@ -73,13 +75,10 @@ export type AgentRecoveryValidation =
   | { status: "valid"; request: AgentRecoveryRequest }
   | Extract<AgentEnrollmentValidation, { status: "invalid" }>;
 
-/** Recovery request parsed from a URL whose `source` has not been narrowed yet. */
-type UncheckedAgentRecoveryRequest = Omit<AgentRecoveryRequest, "source"> & { source: string };
-
 const encoder = new TextEncoder();
 
 export function isAgentRecoverySource(value: unknown): value is AgentRecoverySource {
-  return isAgentSource(value);
+  return isAgentSourceFormat(value);
 }
 
 export function isAgentRecoveryRequest(
@@ -181,16 +180,11 @@ export function validateAgentRecovery(
   if ("issues" in checked) {
     return malformedLink(malformedLinkMessage("agent recovery", checked.issues), checked.issues);
   }
-  const unchecked: UncheckedAgentRecoveryRequest = {
+  const request: AgentRecoveryRequest = {
     version: AGENT_RECOVERY_VERSION,
     recovery: true,
     ...checked.fields,
   };
-  const { source } = unchecked;
-  if (!isAgentRecoverySource(source)) {
-    return invalid("unsupported-source", "This agent source is not supported.");
-  }
-  const request: AgentRecoveryRequest = { ...unchecked, source };
   const expiration = Date.parse(request.expiresAt);
   if (!Number.isFinite(expiration)) {
     const issues: [AgentLinkIssue] = [{ field: "expiresAt", problem: "invalid-value" }];
@@ -293,7 +287,7 @@ export function parseAgentRecoveryCompletion(
 }
 
 function assertRecoveryFields(request: Omit<AgentRecoveryRequest, "signature">): void {
-  // Also rejects unsupported sources passed by untyped JavaScript callers.
+  // Also rejects a malformed source passed by an untyped JavaScript caller.
   const validation = validateAgentRecovery(
     agentRecoverySearch({ ...request, signature: "00".repeat(64) }),
   );

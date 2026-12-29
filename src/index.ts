@@ -83,6 +83,8 @@ export * from "./reviewerClient.ts";
 export {
   AGENT_DESCRIPTION_MAX_LENGTH,
   AGENT_NAME_MAX_LENGTH,
+  AGENT_SOURCE_MAX_LENGTH,
+  isAgentSourceFormat,
   type AgentLinkField,
   type AgentLinkIssue,
   type MalformedAgentLink,
