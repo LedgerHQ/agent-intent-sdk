@@ -2,6 +2,7 @@ import { secp256k1 } from "@noble/curves/secp256k1.js";
 
 export const AGENT_NAME_MAX_LENGTH = 80;
 export const AGENT_DESCRIPTION_MAX_LENGTH = 280;
+export const AGENT_SOURCE_MAX_LENGTH = 32;
 const AGENT_LINK_HEX_LENGTHS = {
   publicKey: [66, 130],
   signature: [128],
@@ -57,6 +58,7 @@ type AgentLinkCheck<Fields> = { fields: Fields } | { issues: AgentLinkIssues };
 type ChannelField = "channelEnvironment" | "channelHost";
 
 const HEX = /^[0-9a-f]+$/i;
+const AGENT_SOURCE_CHARACTERS = /^[a-z0-9-]+$/;
 const HEX_OR_EMPTY = /^[0-9a-f]*$/i;
 const NON_HEX = /[^0-9a-f]/i;
 const ELLIPSIS = /…|\.{2,}/g;
@@ -105,6 +107,17 @@ export function checkRecoveryLink(
     ...linkFields(search, bound),
     previousTrustchainId: search.previousTrustchainId as string,
   }));
+}
+
+// A link may carry a source this SDK does not list yet, so links check its shape, not
+// membership: lowercase letters, digits and dashes, up to the BFF's 32 characters.
+// `toKnownAgentSource` maps it for display.
+export function isAgentSourceFormat(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length <= AGENT_SOURCE_MAX_LENGTH &&
+    AGENT_SOURCE_CHARACTERS.test(value)
+  );
 }
 
 export function malformedLink(message: string, issues: AgentLinkIssues): MalformedAgentLink {
@@ -179,7 +192,8 @@ function metadataIssues(search: Record<string, unknown>): (AgentLinkIssue | unde
     hexIssue("publicKey", search.publicKey),
     textIssue("name", search.name, AGENT_NAME_MAX_LENGTH),
     textIssue("description", search.description, AGENT_DESCRIPTION_MAX_LENGTH),
-    presenceIssue("source", search.source),
+    presenceIssue("source", search.source) ??
+      (isAgentSourceFormat(search.source) ? undefined : invalidValue("source")),
   ];
 }
 

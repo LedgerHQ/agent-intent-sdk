@@ -3,6 +3,7 @@ import {
   deriveAgentRestore,
   resolveAgent,
   resolveAgents,
+  toKnownAgentSource,
   type AgentResourceStatus,
   type App18Members,
   type ProfileListResult,
@@ -237,6 +238,19 @@ describe("resolveAgents", () => {
     resolveAgents({ profiles: { status: "success", profiles: list }, app18: undefined });
 
     expect(list.map(({ agentPubkey }) => agentPubkey)).toEqual(["b", "a"]);
+  });
+});
+
+describe("toKnownAgentSource", () => {
+  it.each(["acme-runtime", "constructor", "__proto__", "toString", ""])(
+    "shows the unlisted source %s as other",
+    (source) => {
+      expect(toKnownAgentSource(source)).toBe("other");
+    },
+  );
+
+  it("keeps a listed source", () => {
+    expect(toKnownAgentSource("claude-code")).toBe("claude-code");
   });
 });
 

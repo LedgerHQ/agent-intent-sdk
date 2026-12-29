@@ -14,8 +14,10 @@ export const AGENT_ENROLLMENT_VERSION = "1";
 export const AGENT_ENROLLMENT_CHANNEL_VERSION = "2";
 /**
  * Controlled identifiers for the runtime an agent runs in (not its model
- * provider). The value is self-declared and unverified, so it stays a closed
- * list; `other` covers runtimes without a dedicated entry.
+ * provider): the sources an agent CLI offers and the app names and draws.
+ * A link may carry any source in the `isAgentSourceFormat` shape, so an app
+ * older than its agent still enrolls it; `toKnownAgentSource` shows such a
+ * source as `other`.
  */
 export const SUPPORTED_AGENT_SOURCES = [
   "openclaw",
@@ -34,7 +36,8 @@ type AgentEnrollmentRequestBase = {
   publicKey: string;
   name: string;
   description: string;
-  source: AgentSource;
+  // Signed as sent, so it may be a source this SDK does not list yet.
+  source: string;
   expiresAt: string;
   signature: string;
 };
@@ -63,7 +66,7 @@ export type AgentEnrollmentValidation =
   | MalformedAgentLink
   | {
       status: "invalid";
-      reason: "expired" | "invalid-signature" | "unsupported-source";
+      reason: "expired" | "invalid-signature";
       message: string;
     };
 
@@ -180,9 +183,6 @@ export function validateAgentEnrollment(
   }
 
   const { publicKey, name, description, source, expiresAt, signature, channel } = checked.fields;
-  if (!isAgentSource(source)) {
-    return invalid("unsupported-source", "This agent source is not supported.");
-  }
   const expiration = Date.parse(expiresAt);
   if (!Number.isFinite(expiration)) {
     const issues: [AgentLinkIssue] = [{ field: "expiresAt", problem: "invalid-value" }];

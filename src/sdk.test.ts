@@ -22,8 +22,10 @@ import {
   isAgentSource,
   SUPPORTED_AGENT_SOURCES,
   validateAgentEnrollment,
+  type AgentSource,
 } from "./enrollment.ts";
 import { createSoftwareAgentIdentity, sha256Digest } from "./identity.ts";
+import { AGENT_SOURCE_MAX_LENGTH, isAgentSourceFormat } from "./index.ts";
 import { isSendOperation, isSwapOperation, type ListAgentIntentsQuery } from "./intentPage.ts";
 import { agentUserAgent } from "./userAgent.ts";
 import {
@@ -34,6 +36,7 @@ import {
 } from "./intents.ts";
 
 const SECRET_KEY = "00".repeat(31) + "01";
+const HOST_PUBLIC_KEY = createSoftwareAgentIdentity("00".repeat(31) + "02").publicKey;
 const NONCE = "000102030405060708090a0b0c0d0e0f";
 const APP_URL_REFUSED = new AgentIntentSdkError(
   "The Agent Intent app URL must be an http(s) URL without credentials, or ledgerwallet://agent-intent/.",
@@ -155,17 +158,76 @@ describe("agent enrollment", () => {
     },
   );
 
-  it("rejects a link whose source is outside the controlled list", () => {
-    const request = createAgentEnrollmentRequest(createSoftwareAgentIdentity(SECRET_KEY), {
+  // An agent on a newer SDK signs a source this SDK does not list yet.
+  const unlistedSourceRequest = (source: string, bound = true) =>
+    createAgentEnrollmentRequest(createSoftwareAgentIdentity(SECRET_KEY), {
       name: "Portfolio Bot",
       description: "Proposes portfolio operations.",
-      source: "hermes",
+      source: source as AgentSource,
       expiresAt: "2099-01-01T00:00:00.000Z",
+      ...(bound ? { channel: { environment: "production", hostPublicKey: HOST_PUBLIC_KEY } } : {}),
     });
+
+  it.each(["acme-runtime", "constructor", "a", "x".repeat(AGENT_SOURCE_MAX_LENGTH)])(
+    "accepts a signed link from the unlisted source %s and keeps its value",
+    (source) => {
+      const request = unlistedSourceRequest(source);
+
+      expect(validateAgentEnrollment(agentEnrollmentSearch(request))).toEqual({
+        status: "valid",
+        request,
+      });
+      expect(request.source).toBe(source);
+    },
+  );
+
+  it("accepts an unlisted source on a version-1 link too", () => {
+    const request = unlistedSourceRequest("acme-runtime", false);
+
+    expect(request.version).toBe("1");
+    expect(validateAgentEnrollment(agentEnrollmentSearch(request))).toEqual({
+      status: "valid",
+      request,
+    });
+  });
+
+  it("checks the signature against the unlisted source as sent", () => {
+    const request = unlistedSourceRequest("acme-runtime");
 
     expect(
       validateAgentEnrollment({ ...agentEnrollmentSearch(request), source: "ledger-official" }),
-    ).toMatchObject({ status: "invalid", reason: "unsupported-source" });
+    ).toMatchObject({ status: "invalid", reason: "invalid-signature" });
+  });
+
+  it.each([
+    "Claude Code",
+    "claude_code",
+    "CODEX",
+    "<img>",
+    "acme.runtime",
+    "x".repeat(AGENT_SOURCE_MAX_LENGTH + 1),
+  ])("refuses the malformed source %s without echoing it", (source) => {
+    const search = { ...agentEnrollmentSearch(unlistedSourceRequest("acme-runtime")), source };
+
+    expect(validateAgentEnrollment(search)).toEqual({
+      status: "invalid",
+      reason: "malformed",
+      message: 'This agent enrollment link is malformed: "source" has an invalid value.',
+      issues: [{ field: "source", problem: "invalid-value" }],
+    });
+    expect(() => unlistedSourceRequest(source)).toThrow(
+      'This agent enrollment link is malformed: "source" has an invalid value.',
+    );
+  });
+
+  it("checks the source format, not membership", () => {
+    expect(AGENT_SOURCE_MAX_LENGTH).toBe(32);
+    for (const source of SUPPORTED_AGENT_SOURCES) expect(isAgentSourceFormat(source)).toBe(true);
+    expect(isAgentSourceFormat("acme-runtime")).toBe(true);
+    expect(isAgentSourceFormat("acme-runtime")).not.toBe(isAgentSource("acme-runtime"));
+    for (const value of ["", "Claude Code", "claude_code", "x".repeat(33), undefined, null, 42]) {
+      expect(isAgentSourceFormat(value)).toBe(false);
+    }
   });
 
   it("matches the fixed version-1 canonical request and signature vector", () => {
